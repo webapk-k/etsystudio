@@ -479,6 +479,16 @@ td.sku{font-family:var(--mono);font-size:12.5px;color:var(--muted)}
 .scbusy{display:flex;align-items:center;gap:14px;background:var(--warn-bg);border-radius:12px;padding:14px 16px;margin-top:6px}
 .scbusy div{flex:1;font-size:13.5px;line-height:1.5;color:var(--warn-ink)}.scbusy b{display:block;font-size:14px}
 .scbusy span{color:var(--text)}
+.scseo{border:1px solid var(--border);border-radius:12px;padding:10px 14px;margin-top:10px;background:var(--surface-2)}
+.scseo .h{display:flex;align-items:center;gap:10px;margin-bottom:6px}.scseo .h b{flex:1;font-size:13px}
+.scseo ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}
+.scseo li{display:flex;gap:7px;align-items:center;font-size:12.5px}
+.scseo i{font-style:normal;width:16px;height:16px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:10px;font-weight:800;flex:0 0 auto}
+.scseo .ok i{background:var(--ok)}.scseo .bad i{background:var(--warn)}
+.chip.uk{border-color:#3b6fd4;background:color-mix(in srgb,#3b6fd4 10%,transparent)}
+.chip.kw1{border-color:var(--accent);color:var(--accent);font-weight:700}
+.altchk{font-size:11.5px;font-weight:600;margin:-2px 0 6px}.altchk.ok{color:var(--ok-ink)}.altchk.bad{color:var(--warn-ink)}
+@media (max-width:640px){.scseo ul{grid-template-columns:1fr}}
 @media (max-width:640px){.scverd{flex-direction:column;align-items:flex-start;padding:18px}.scchk{grid-template-columns:1fr}.scgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 /* ---- profit / fee calculator ---- */
@@ -2321,9 +2331,36 @@ function scDraw(r){
     <p class="muted" style="font-size:12px;margin:0 2px">This is an AI review against Etsy’s published policies, not legal advice. A clean result lowers your risk but can’t guarantee Etsy or a rights owner won’t act. When a brand is involved, check the trademark yourself.</p>
   </div>`;
   const banned=[...ip.map(x=>x.term),...issues.filter(x=>/intellectual|trademark|copyright/i.test(x.policy||'')).map(x=>x.match)].filter(Boolean);
-  const fs=$('#scfix');if(fs)fs.insertAdjacentHTML('afterend',`<section class="card pad" id="scaudit">${scInstant(L)}<div id="scaudit-ai"><div class="sugt" style="margin-top:16px">Deep audit</div><p class="hint" style="margin:0 0 8px">The audit agent is checking every tag, the description, category and each photo…</p><div class="skel" style="width:70%"></div><div class="skel" style="width:85%"></div></div></section>`);
-  scFix(L,{verdict,ip,issues,photo_findings:r.photo_findings,same,close:M.length-same},scRun);
-  scAudit(L,banned,scRun);
+  const fs=$('#scfix');if(fs)fs.insertAdjacentHTML('afterend',`<section class="card pad" id="scaudit">${scInstant(L)}<div id="scaudit-ai"><div class="sugt" style="margin-top:16px">Deep audit</div><p class="hint" style="margin:0 0 8px">Next: every tag, the description, category, and each photo’s alt text, matched to your optimized keywords…</p><div class="skel" style="width:70%"></div><div class="skel" style="width:85%"></div></div></section>`);
+  // fix first (keyword research → optimized title + tags), then the audit builds on that same SEO set
+  scFix(L,{verdict,ip,issues,photo_findings:r.photo_findings,same,close:M.length-same},scRun,0,
+    f=>scAudit(L,banned,scRun,0,f?{title:f.title,tags:f.tags,primary_keyword:(f.seo||{}).primary_keyword,keywords:(f.seo||{}).keywords}:null));
+}
+/* SEO checks, done in code (not AI): title, tags, alt text — for US + UK Etsy search */
+function scSeo(title,tags,kw){
+  const t=title||'',lc=t.toLowerCase(),k=(kw||'').toLowerCase().trim(),out=[];
+  const ok=(c,txt)=>out.push([c?'ok':'bad',txt]);
+  ok(t.length>=110&&t.length<=140,`Title ${t.length}/140 characters (best: 110–140)`);
+  if(k)ok(lc.indexOf(k)>=0&&lc.indexOf(k)<40,`Main keyword “${kw}” in the first 40 characters`);
+  const words=lc.match(/[a-z]{3,}/g)||[],c={};words.forEach(w=>c[w]=(c[w]||0)+1);
+  ok(!Object.keys(c).some(w=>c[w]>2&&!['and','for','the','with'].includes(w)),'No word repeated more than twice');
+  ok(tags.length===13,`${tags.length}/13 tags used`);
+  ok(tags.every(x=>x.includes(' ')),'Every tag is a multi-word phrase');
+  const avg=tags.length?Math.round(tags.reduce((s,x)=>s+x.length,0)/tags.length):0;
+  ok(avg>=13,`Tags average ${avg}/20 characters (use the space)`);
+  const uk=/\b(personalised|colour|mum|jewellery|favourite|grey|customised|organiser|centre)\b/,us=/\b(personalized|color|mom|jewelry|favorite|gray|customized|organizer|center)\b/;
+  const all=(t+' '+tags.join(' ')).toLowerCase();
+  if(us.test(all)||uk.test(all))ok(uk.test(tags.join(' ')),'UK spelling covered in tags (for UK buyers)');
+  const pass=out.filter(x=>x[0]==='ok').length;
+  return `<div class="scseo"><div class="h"><b>SEO check</b><span class="pvpill ${pass===out.length?'clean':pass>=out.length-1?'amber':'red'}">${pass}/${out.length}</span></div><ul>${out.map(([s,x])=>`<li class="${s}"><i>${s==='ok'?'✓':'!'}</i>${esc(x)}</li>`).join('')}</ul></div>`;
+}
+function scAltCheck(alt,kws){
+  const a=(alt||'').toLowerCase(),out=[];
+  if(!a)return '';
+  if(alt.length<80||alt.length>250)out.push(`${alt.length} chars (best 80–250)`);
+  if(/^(image|photo|picture) of/.test(a))out.push('starts with “image of”');
+  if(kws.length&&!kws.some(k=>k&&k.split(' ').some(w=>w.length>3&&a.includes(w.toLowerCase()))))out.push('no keyword');
+  return out.length?`<div class="altchk bad">! ${esc(out.join(' · '))}</div>`:`<div class="altchk ok">✓ ${alt.length} chars · screen-reader friendly · keyword included</div>`;
 }
 /* full listing audit — instant checks right away, then the audit agent fills in the details */
 const SC_ST={good:['clean','Good'],improve:['amber','Improve'],weak:['amber','Weak'],better:['amber','Better exists'],wrong:['red','Wrong'],risky:['red','Risky'],missing:['red','Missing']};
@@ -2354,27 +2391,28 @@ function scInstant(L){
   if(L.settings&&!L.settings.has_video)add('warn','No video — listings with a short video get more attention.');
   return `<div class="chead"><span class="lbl">🔍 Full listing audit</span><span class="counter">Instant checks</span></div><ul class="scquick">${out.join('')}</ul>`;
 }
-async function scAudit(L,banned,run,tries=0){
+async function scAudit(L,banned,run,tries=0,target){
   let a;
   try{
-    const r=await fetch('api/scan.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'audit',token:getToken(),listing:L,banned})}).then(r=>r.json());
+    const r=await fetch('api/scan.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'audit',token:getToken(),listing:L,banned,target})}).then(r=>r.json());
     if(r.error)throw new Error(r.error);a=r.audit;
   }catch(e){
     if(run!==scRun)return;
-    if(tries<1){setTimeout(()=>{if(run===scRun)scAudit(L,banned,run,tries+1);},3000);return;}   // one quiet retry first
-    const s=$('#scaudit-ai');if(s)scBusy(s,'',()=>scAudit(L,banned,run,1));
+    if(tries<1){setTimeout(()=>{if(run===scRun)scAudit(L,banned,run,tries+1,target);},3000);return;}   // one quiet retry first
+    const s=$('#scaudit-ai');if(s)scBusy(s,'',()=>scAudit(L,banned,run,1,target));
     return;
   }
   if(run!==scRun)return;
-  scAuditDraw(L,a);
+  scAuditDraw(L,a,target);
 }
-function scAuditDraw(L,a){
+function scAuditDraw(L,a,target){
   const s=$('#scaudit-ai');if(!s)return;
+  const kws=target?[target.primary_keyword,...(target.keywords||[])].filter(Boolean):[];
   const cpb=(v,l)=>`<button class="btn ghost sm" data-cpv="${esc(v)}">${l||'Copy'}</button>`;
   const T=a.title||{},D=a.description||{},C=a.category||{},Mt=a.materials||{},PS=a.photo_set||{};
   const tags=a.tags||[],bad=tags.filter(t=>t.status!=='good').length,imgs=L.images||[];
   const fixedTags=tags.map(t=>t.status==='good'?t.tag:(t.replace_with||'')).filter(Boolean).concat(a.new_tags||[]);
-  const tagSet=[...new Set(fixedTags.map(x=>x.toLowerCase()))].slice(0,13);
+  const tagSet=(a.final_tags&&a.final_tags.length)?a.final_tags:[...new Set(fixedTags.map(x=>x.toLowerCase()))].slice(0,13);
   const ul=arr=>(arr||[]).length?`<ul class="tips">${arr.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:'';
   s.innerHTML=`<div class="scaudsum"><div class="scgauge" style="--v:${a.score||0};--c:${(a.score||0)>=75?'var(--ok)':(a.score||0)>=50?'var(--warn)':'var(--err)'}"><div><b>${a.score||0}</b><small>QUALITY</small></div></div><p>${esc(a.summary||'')}</p></div>
 
@@ -2404,7 +2442,7 @@ function scAuditDraw(L,a){
         <div class="im" style="background-image:url('${esc(im.large||im.thumb||'')}')"><span class="n">${p.photo}</span>${scPill(p.status)}</div>
         <div class="bd">${ul(p.issues)}${p.fix?`<div class="fx">✎ ${esc(p.fix)}</div>`:''}
           <div class="alt"><span>Alt text ${scPill(p.alt_status)}</span>${p.current_alt?`<div class="old">${esc(p.current_alt)}</div>`:'<div class="old">(empty)</div>'}
-          ${p.alt_text?`<div class="nw">${esc(p.alt_text)}</div>${cpb(p.alt_text,'Copy alt text')}`:''}</div></div></div>`;}).join('')}</div>
+          ${p.alt_text?`<div class="nw">${esc(p.alt_text)}</div>${scAltCheck(p.alt_text,kws)}${cpb(p.alt_text,'Copy alt text')}`:''}</div></div></div>`;}).join('')}</div>
       ${(PS.missing_shots||[]).length?`<div class="scsug"><span>Photos to add</span><div>${PS.missing_shots.map(esc).join(' · ')}</div></div>`:''}
       ${PS.first_photo?`<div class="muted" style="font-size:12.5px;margin-top:8px"><b>Main photo:</b> ${esc(PS.first_photo)}</div>`:''}
       ${PS.video?`<div class="muted" style="font-size:12.5px;margin-top:4px"><b>Video:</b> ${esc(PS.video)}</div>`:''}
@@ -2417,7 +2455,7 @@ function scBusy(el,title,retry){
   el.innerHTML=`${title?`<div class="chead"><span class="lbl">${title}</span></div>`:''}<div class="scbusy"><div><b>Suggestions didn’t load this time.</b><span>The free AI is busy right now. Wait a few seconds and press Try again. Your scan above is complete.</span></div><button class="btn primary sm">Try again</button></div>`;
   el.querySelector('.scbusy button').onclick=()=>{el.innerHTML=`${title?`<div class="chead"><span class="lbl">${title}</span><span class="counter">Working…</span></div>`:''}<div class="skel" style="width:60%"></div><div class="skel" style="width:80%"></div>`;retry();};
 }
-async function scFix(L,findings,run,tries=0){
+async function scFix(L,findings,run,tries=0,then){
   let f;
   try{
     const r=await fetch('api/scan.php',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -2426,12 +2464,14 @@ async function scFix(L,findings,run,tries=0){
     f=r.fix;
   }catch(e){
     if(run!==scRun)return;
-    if(tries<1){setTimeout(()=>{if(run===scRun)scFix(L,findings,run,tries+1);},3000);return;}   // one quiet retry first
+    if(tries<1){setTimeout(()=>{if(run===scRun)scFix(L,findings,run,tries+1,then);},3000);return;}   // one quiet retry first
     const s=$('#scfix');if(s)scBusy(s,'🛠 How to make it safe &amp; better',()=>scFix(L,findings,run,1));
+    if(then){then(null);}   // still run the audit, just without the optimized set
     return;
   }
   if(run!==scRun)return;
   scFixDraw(L,f);
+  if(then)then(f);
 }
 function scFixDraw(L,f){
   const s=$('#scfix');if(!s)return;
@@ -2458,7 +2498,11 @@ function scFixDraw(L,f){
     <div class="scfld"><div class="h"><b>Title</b><span class="counter">${esc(f.title.length)}/140</span>${cp('t')}</div>
       ${L.title&&L.title!==f.title?`<div class="old">${esc(L.title)}</div>`:''}<div class="new" id="scf-t">${esc(f.title)}</div></div>
     <div class="scfld"><div class="h"><b>Tags</b><span class="counter">${(f.tags||[]).length}/13</span>${cp('g','Copy all')}</div>
-      <div class="chips" id="scf-g" data-v="${esc((f.tags||[]).join(', '))}">${(f.tags||[]).map(t=>`<span class="chip static">${esc(t)}<small class="muted">${t.length}</small></span>`).join('')}</div></div>
+      <div class="chips" id="scf-g" data-v="${esc((f.tags||[]).join(', '))}">${(f.tags||[]).map(t=>`<span class="chip static${((f.seo||{}).uk_variants||[]).includes(t)?' uk':''}">${esc(t)}<small class="muted">${t.length}</small></span>`).join('')}</div>
+      ${((f.seo||{}).uk_variants||[]).length?`<div class="muted" style="font-size:12px;margin-top:6px">🇬🇧 Highlighted tags use UK spelling, so UK buyers find you too. The title uses US spelling for Etsy’s biggest market.</div>`:''}</div>
+    ${(f.seo&&f.seo.primary_keyword)?`<div class="scfld"><div class="h"><b>Keyword research</b><span class="muted" style="font-size:12px">US + UK buyer searches</span></div>
+      <div class="chips"><span class="chip static kw1">★ ${esc(f.seo.primary_keyword)}</span>${(f.seo.keywords||[]).map(k=>`<span class="chip static">${esc(k)}</span>`).join('')}</div></div>`:''}
+    ${scSeo(f.title,f.tags||[],(f.seo||{}).primary_keyword)}
     ${(f.materials||[]).length?`<div class="scfld"><div class="h"><b>Materials</b>${cp('m')}</div><div class="new" id="scf-m">${esc(f.materials.join(', '))}</div></div>`:''}
     <div class="scfld"><div class="h"><b>Description</b>${cp('d')}</div><div class="new desc" id="scf-d">${esc(f.description)}</div>
       ${(f.changes||[]).length?`<ul class="tips" style="margin-top:8px">${f.changes.map(c=>`<li>${esc(c)}</li>`).join('')}</ul>`:''}</div>

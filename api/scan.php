@@ -293,9 +293,24 @@ straight into Etsy, plus a clear action plan. Rules:
   "40oz insulated tumbler with handle").
 - Never add any other brand name. Keep every true fact the seller gave (sizes, colours, personalisation steps, care,
   processing/shipping notes). Never invent facts, certifications or materials.
-- Title: max 140 characters, the main buyer search phrase first, natural and readable, no word repeated more than twice,
-  no ALL CAPS.
-- Tags: exactly 13, each max 20 characters, multi-word buyer phrases, no duplicates, no brand names, all relevant.
+- SEO — do the keyword research FIRST, then build the title and tags from it:
+  * seo.primary_keyword: the 2-4 word phrase most buyers would type to find exactly this item (no brand).
+  * seo.keywords: 8-12 long-tail buyer search phrases for this item, each a different angle — item type,
+    material, style/aesthetic, colour, occasion, recipient, use/room, size/set. Real phrasing buyers type.
+- Title (Etsy SEO): 110-140 characters, in Title Case. It must READ like a product name, not a keyword list:
+  first a clear descriptive name of the item that contains the primary_keyword within the first 40 characters
+  (material + item + key detail, e.g. "Polymer Clay Otter Paintbrush Rest Set of 3"), then 2-3 more keyword
+  phrases that add new meaning (use, style, recipient/occasion), separated by commas. No word more than twice,
+  no ALL CAPS, no emoji, no brand.
+- Tags (Etsy SEO): give 16 candidate tags, best first (the 13 best valid ones are used). Each 2-4 words and HARD max 20 characters (count them) — aim for 14-20 characters to use the space.
+  Include the primary_keyword and the best keywords; every tag a DIFFERENT search (no near-duplicates such as
+  singular/plural or the same words reordered). Mix: item type, material, style, occasion, recipient, use, colour.
+  Lowercase, no brand names, nothing irrelevant, no single words. Each tag must be a phrase a real shopper would
+  type, in natural word order, and factually true (never a wrong material, e.g. not "pottery" for polymer clay).
+- USA + UK reach: the title uses US English (personalized, color, mom, jewelry) — the US is Etsy's largest
+  market. Where a key word differs in the UK (personalised, colour/watercolour, mum, jewellery, favourite, grey,
+  organiser, centre, nappy, trousers, holiday/vacation…), put 1-3 of the UK forms in the TAGS so UK buyers'
+  searches match too, and list them in seo.uk_variants. Only if no key word differs, uk_variants is [].
 - Description: first 160 characters say what it is and who it's for; short scannable sections; keep the seller's
   personalisation instructions; add a one-line production partner disclosure if the item is designed by the seller
   but printed/engraved/made by someone else. No external links, emails, phone numbers or social handles.
@@ -325,7 +340,8 @@ SYS;
           . "\n\nReturn ONLY this JSON:\n"
           . '{"decision":"keep|keep_after_fix|remove","decision_reason":string,"headline":string (one sentence: what to do),'
           . '"steps":[{"priority":"must|should|nice","action":string,"why":string}],'
-          . '"title":string,"tags":[13 strings],"materials":[string],"description":string,"changes":[string (what you changed and why, short)],'
+          . '"seo":{"primary_keyword":string,"keywords":[string],"uk_variants":[string (UK-spelling tag phrases, HARD max 20 chars each)]},'
+          . '"title":string,"tags":[16 strings, best first],"materials":[string],"description":string,"changes":[string (what you changed and why, short)],'
           . '"who_made":{"value":"i_did|someone_else|collective","advice":string},"photos":[string (photo advice)],'
           . '"fill_in":[{"field":string (as named in Etsy\'s listing form),"status":"missing|wrong|ok|check","set_to":string,"why":string}],"protect":[string],'
           . '"sell_instead":string (only if decision is remove, else "")}';
@@ -336,6 +352,7 @@ SYS;
     $schema = $o([
         'decision' => ['type' => 'string', 'enum' => ['keep', 'keep_after_fix', 'remove']], 'decision_reason' => $s(), 'headline' => $s(),
         'steps' => ['type' => 'array', 'items' => $o(['priority' => ['type' => 'string', 'enum' => ['must', 'should', 'nice']], 'action' => $s(), 'why' => $s()])],
+        'seo' => $o(['primary_keyword' => $s(), 'keywords' => ['type' => 'array', 'items' => $s()], 'uk_variants' => ['type' => 'array', 'items' => $s()]]),
         'title' => $s(), 'tags' => ['type' => 'array', 'items' => $s()], 'materials' => ['type' => 'array', 'items' => $s()],
         'description' => $s(), 'changes' => ['type' => 'array', 'items' => $s()],
         'who_made' => $o(['value' => $s(), 'advice' => $s()]), 'photos' => ['type' => 'array', 'items' => $s()], 'sell_instead' => $s(),
@@ -357,14 +374,71 @@ SYS;
         return $s;
     };
     $tidy = fn(string $s) => trim(preg_replace(['~[ \t]{2,}~', '~\s+([,.!?|])~', '~([,|])\s*(?=[,|])~', '~^[\s,|–-]+|[\s,|–-]+$~u'], [' ', '$1', '', ''], $s));
-    $title = $tidy($scrub((string) $fx['title']));
+    $title = $tidy(preg_replace('~\s*[|•·]\s*~u', ', ', $scrub((string) $fx['title'])));   // "A | B" → "A, B"
+    $title = preg_replace(['~,(?=\S)~u', '~(,\s*){2,}~u'], [', ', ', '], $title);
+    // Title Case (keeps small words lower, keeps words that already have capitals such as "UK" or "iPhone")
+    $small = ['a', 'an', 'and', 'as', 'at', 'for', 'in', 'of', 'on', 'or', 'the', 'to', 'with', 'by'];
+    $first = true;
+    $title = preg_replace_callback('~[\p{L}][\p{L}\'’]*~u', function ($m) use ($small, &$first) {
+        $w = $m[0];
+        $out = ($w !== mb_strtolower($w)) ? $w : ((in_array($w, $small, true) && !$first) ? $w : mb_strtoupper(mb_substr($w, 0, 1)) . mb_substr($w, 1));
+        $first = false; return $out;
+    }, $title);
     if (mb_strlen($title) > 140) { $title = rtrim(mb_substr($title, 0, 140 - 1)); $title = preg_replace('~\s+\S*$~u', '', $title) ?: $title; }
-    $tags = [];
-    foreach ((array) ($fx['tags'] ?? []) as $t) {
-        $t = trim(mb_strtolower((string) $t));
-        if ($t === '' || $t !== $tidy($scrub($t)) || mb_strlen($t) > 20 || in_array($t, $tags, true)) { if ($t !== '' && $t !== $tidy($scrub($t))) { $removed[] = $t; } continue; }
-        $tags[] = $t;
+    // tags: clean, ≤20 chars, multi-word, no near-duplicates (plural / reordered words); top up from the keyword research
+    $sig = function (string $t): string {   // "gifts for her" == "gift for her"; word order ignored
+        $one = fn($x) => mb_strlen($x) < 4 || str_ends_with($x, 'ss') ? $x
+            : (str_ends_with($x, 'ies') ? mb_substr($x, 0, -3) . 'y'
+            : (preg_match('~(s|x|ch|sh)es$~u', $x) ? mb_substr($x, 0, -2)
+            : (str_ends_with($x, 's') ? mb_substr($x, 0, -1) : $x)));
+        $w = array_map($one, preg_split('~\s+~u', $t, -1, PREG_SPLIT_NO_EMPTY));
+        sort($w); return implode(' ', $w);
+    };
+    $tags = []; $sigs = [];
+    $seo = is_array($fx['seo'] ?? null) ? $fx['seo'] : [];
+    $pool = array_merge((array) ($fx['tags'] ?? []), [(string) ($seo['primary_keyword'] ?? '')], (array) ($seo['keywords'] ?? []), (array) ($seo['uk_variants'] ?? []));
+    foreach ($pool as $i => $t) {
+        $t = trim(preg_replace('~\s+~u', ' ', mb_strtolower((string) $t)));
+        if ($t === '') { continue; }
+        if ($t !== $tidy($scrub($t))) { $removed[] = $t; continue; }
+        if (mb_strlen($t) > 20 || !str_contains($t, ' ') || isset($sigs[$sig($t)])) { continue; }
+        if (count($tags) >= 13) { break; }
+        $tags[] = $t; $sigs[$sig($t)] = 1;
     }
+    // make sure 1-2 UK-spelling tags are really in the 13 (UK buyers), replacing the last tags if needed.
+    // The model's uk_variants come first; UK forms of our own US-spelled tags/keywords are made here as a fallback.
+    $us2uk = ['watercolors' => 'watercolours', 'watercolor' => 'watercolour', 'colors' => 'colours', 'color' => 'colour', 'colorful' => 'colourful',
+              'personalized' => 'personalised', 'personalization' => 'personalisation', 'customized' => 'customised',
+              'organizer' => 'organiser', 'organizers' => 'organisers', 'favorite' => 'favourite', 'favorites' => 'favourites',
+              'jewelry' => 'jewellery', 'mom' => 'mum', 'moms' => 'mums', 'gray' => 'grey', 'center' => 'centre',
+              'centerpiece' => 'centrepiece', 'decor' => 'decor', 'diaper' => 'nappy', 'pants' => 'trousers', 'cozy' => 'cosy',
+              'mommy' => 'mummy', 'aluminum' => 'aluminium', 'monogrammed' => 'monogrammed', 'theater' => 'theatre', 'ornament' => 'ornament'];
+    $toUk = function (string $t) use ($us2uk): string {
+        return preg_replace_callback('~[a-z]+~', fn($m) => $us2uk[$m[0]] ?? $m[0], mb_strtolower($t));
+    };
+    $ukCands = (array) ($seo['uk_variants'] ?? []);
+    foreach (array_merge($tags, [(string) ($seo['primary_keyword'] ?? '')], (array) ($seo['keywords'] ?? [])) as $t) {
+        $u = $toUk((string) $t);
+        if ($u !== mb_strtolower((string) $t)) { $ukCands[] = $u; }
+    }
+    $seo['uk_variants'] = array_values(array_unique(array_filter(array_map(fn($u) => trim(mb_strtolower((string) $u)), $ukCands),
+                              fn($u) => $u !== '' && mb_strlen($u) <= 20 && str_contains($u, ' '))));
+    $ukIn = 0;
+    foreach (array_slice($seo['uk_variants'], 0, 2) as $u) {
+        $u = trim(preg_replace('~\s+~u', ' ', mb_strtolower((string) $u)));
+        if ($u === '' || mb_strlen($u) > 20 || !str_contains($u, ' ') || $u !== $tidy($scrub($u))) { continue; }
+        if (in_array($u, $tags, true)) { $ukIn++; continue; }
+        if (isset($sigs[$sig($u)])) { continue; }
+        if (count($tags) < 13) { $tags[] = $u; }
+        else {
+            $pk = mb_strtolower((string) ($seo['primary_keyword'] ?? ''));
+            for ($k = count($tags) - 1 - $ukIn; $k > 0; $k--) { if ($tags[$k] !== $pk) { $tags[$k] = $u; break; } }
+        }
+        $sigs[$sig($u)] = 1; $ukIn++;
+    }
+    $fx['seo'] = ['primary_keyword' => $tidy($scrub((string) ($seo['primary_keyword'] ?? ''))),
+                  'keywords' => array_values(array_filter(array_map(fn($k) => $tidy($scrub((string) $k)), (array) ($seo['keywords'] ?? [])))),
+                  'uk_variants' => array_values(array_filter(array_map(fn($k) => $tidy($scrub((string) $k)), (array) ($seo['uk_variants'] ?? []))))];
     $desc = trim(preg_replace("~\n{3,}~", "\n\n", preg_replace('~[ \t]{2,}~', ' ', $scrub((string) ($fx['description'] ?? '')))));
     $mats = array_values(array_filter(array_map(fn($m) => $tidy($scrub((string) $m)), (array) ($fx['materials'] ?? []))));
 
@@ -437,6 +511,14 @@ function scan_audit(object $client, array $in, string $provider): array {
     // terms the policy scan flagged — the audit must never call these "good" or suggest them
     $banned = array_values(array_unique(array_filter(array_map(fn($t) => trim((string) $t), (array) ($in['banned'] ?? [])),
                   fn($t) => $t !== '' && mb_strlen($t) <= 60 && str_word_count($t) <= 5 && !preg_match('~^https?://~i', $t))));
+    // the fix agent's optimized title / tags / keywords, so both agents give ONE consistent SEO set
+    $tg = is_array($in['target'] ?? null) ? $in['target'] : [];
+    $target = !empty($tg['tags']) ? [
+        'title' => $str($tg['title'] ?? '', 140),
+        'tags' => array_slice(array_values(array_filter(array_map(fn($t) => mb_strtolower($str($t, 20)), (array) $tg['tags']))), 0, 13),
+        'primary_keyword' => $str($tg['primary_keyword'] ?? '', 60),
+        'keywords' => array_slice(array_map(fn($t) => $str($t, 60), (array) ($tg['keywords'] ?? [])), 0, 12),
+    ] : null;
     $parts = []; $photoInfo = [];
     foreach ($imgs as $i => $im) {
         $w = (int) ($im['w'] ?? 0); $h = (int) ($im['h'] ?? 0);
@@ -471,9 +553,12 @@ one listing and give a concrete fix for every problem. Ground truth you know:
   close-up, scale (in hand / in use), lifestyle, variations/colours, personalisation example, packaging; no
   watermarks, collages that shrink badly, text-heavy graphics, stock/supplier mockups passed off as the real item,
   or other brands' logos. Judge each attached photo by actually looking at it.
-- Alt text (accessibility + SEO, max 250 chars): describe what is literally visible in THAT photo in plain words,
-  include the item type naturally, no keyword stuffing, no "image of". Empty alt text = missing. Write a ready
-  alt text for EVERY photo.
+- Alt text (accessibility first, then SEO; 80-250 chars): written for a blind shopper using a screen reader.
+  Start with the most important thing (what the item is), then what is literally visible in THAT photo: colour,
+  material, size cue, angle/scene, and any words printed on the photo (quote them). Plain US English sentence, no
+  "image of"/"photo of", no keyword list, no emoji, no brand names. Use the primary keyword naturally in photo 1's
+  alt text and a relevant keyword phrase in the others; every alt text different. Empty alt text = missing.
+  Write a ready alt text for EVERY photo.
 Status words: "good" = fine as is, "improve" = works but should be better, "wrong" = incorrect / harmful.
 Be specific to this listing — no generic advice. Quote the exact problem words.
 SYS;
@@ -484,6 +569,10 @@ SYS;
           . ' A photo whose shortest side is under 2000px is at best "improve"; under 1000px is "wrong".'
           . ($banned ? "\n\nTHE POLICY SCAN FLAGGED THESE AS TRADEMARK / POLICY RISKS: " . implode(' | ', $banned)
                      . '. Any tag containing them is "risky", the title must not keep them, and never use them in any suggestion or alt text.' : '')
+          . ($target ? "\n\nTHE OPTIMIZED SEO SET (already written — stay consistent with it):\n"
+                     . json_encode($target, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+                     . "\nFor each current tag that is not good, replace_with MUST be one of these optimized tags (each used once)."
+                     . " Use primary_keyword / keywords in the alt texts as described." : '')
           . "\n\nReturn ONLY this JSON:\n"
           . '{"score":0-100 (overall listing quality),"summary":string (2 sentences),'
           . '"title":{"status":"good|improve|wrong","issues":[string],"suggestion":string (a better title, max 140 chars)},'
@@ -536,6 +625,23 @@ SYS;
     $au['new_tags'] = array_values(array_filter(array_map(fn($t) => mb_strtolower(trim((string) $t)), (array) ($au['new_tags'] ?? [])),
                           fn($t) => $t !== '' && mb_strlen($t) <= 20 && !$hits($t)));
     if (!empty($au['title']['suggestion'])) { $au['title']['suggestion'] = $cut($scrub((string) $au['title']['suggestion']), 140); }
+    if ($target) {   // one SEO set: the optimized title + tags win; map every weak/wrong/risky tag onto them
+        $au['title']['suggestion'] = $target['title'];
+        $final = $target['tags'];                                         // the ONE final tag set (same as the fix section)
+        $cur   = array_map(fn($t) => mb_strtolower(trim((string) ($t['tag'] ?? ''))), $au['tags']);
+        $free  = array_values(array_filter($final, fn($t) => !in_array($t, $cur, true)));
+        $used  = [];
+        foreach ($au['tags'] as $i => &$t) {
+            if (in_array($cur[$i], $final, true) && ($t['status'] ?? '') !== 'risky') { $t['status'] = 'good'; $t['replace_with'] = ''; continue; }
+            if (($t['status'] ?? '') === 'good') { $t['status'] = 'weak'; $t['reason'] = 'Fine, but the optimized set swaps it for a stronger search phrase.'; }
+            $r = $t['replace_with'] ?? '';
+            if (!in_array($r, $free, true) || in_array($r, $used, true)) { $r = ''; foreach ($free as $f) { if (!in_array($f, $used, true)) { $r = $f; break; } } }
+            $t['replace_with'] = $r; if ($r !== '') { $used[] = $r; }
+        }
+        unset($t);
+        $au['new_tags'] = array_values(array_filter($free, fn($f) => !in_array($f, $used, true)));
+        $au['final_tags'] = $final;
+    }
     if ($h = $hits((string) ($L['title'] ?? ''))) {
         $au['title']['status'] = 'wrong';
         array_unshift($au['title']['issues'], 'Contains “' . implode('”, “', $h) . '”, flagged as a trademark / policy risk.');
