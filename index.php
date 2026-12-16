@@ -476,6 +476,9 @@ td.sku{font-family:var(--mono);font-size:12.5px;color:var(--muted)}
 .scph .alt .old{color:var(--muted);font-size:12px;text-decoration:line-through}
 .scph .alt .nw{background:var(--ok-bg);border-radius:8px;padding:6px 8px;margin:4px 0 6px}
 @media (max-width:640px){.scquick{grid-template-columns:1fr}}
+.scbusy{display:flex;align-items:center;gap:14px;background:var(--warn-bg);border-radius:12px;padding:14px 16px;margin-top:6px}
+.scbusy div{flex:1;font-size:13.5px;line-height:1.5;color:var(--warn-ink)}.scbusy b{display:block;font-size:14px}
+.scbusy span{color:var(--text)}
 @media (max-width:640px){.scverd{flex-direction:column;align-items:flex-start;padding:18px}.scchk{grid-template-columns:1fr}.scgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 /* ---- profit / fee calculator ---- */
@@ -2351,15 +2354,15 @@ function scInstant(L){
   if(L.settings&&!L.settings.has_video)add('warn','No video — listings with a short video get more attention.');
   return `<div class="chead"><span class="lbl">🔍 Full listing audit</span><span class="counter">Instant checks</span></div><ul class="scquick">${out.join('')}</ul>`;
 }
-async function scAudit(L,banned,run){
+async function scAudit(L,banned,run,tries=0){
   let a;
   try{
     const r=await fetch('api/scan.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'audit',token:getToken(),listing:L,banned})}).then(r=>r.json());
     if(r.error)throw new Error(r.error);a=r.audit;
   }catch(e){
-    if(run!==scRun)return;const s=$('#scaudit-ai');
-    if(s){s.innerHTML=`<div class="pvnote" style="color:var(--warn-ink);margin-top:12px">⚠ The deep audit couldn’t finish (${esc(e.message||'error')}). <button class="btn ghost sm" id="scaure">Try again</button></div>`;
-      $('#scaure').onclick=()=>{s.innerHTML='<div class="skel" style="width:70%;margin-top:14px"></div>';scAudit(L,banned,run);};}
+    if(run!==scRun)return;
+    if(tries<1){setTimeout(()=>{if(run===scRun)scAudit(L,banned,run,tries+1);},3000);return;}   // one quiet retry first
+    const s=$('#scaudit-ai');if(s)scBusy(s,'',()=>scAudit(L,banned,run,1));
     return;
   }
   if(run!==scRun)return;
@@ -2409,7 +2412,12 @@ function scAuditDraw(L,a){
   s.querySelectorAll('[data-cpv]').forEach(b=>b.onclick=async()=>{const ok=await copyText(b.dataset.cpv);const o=b.textContent;b.textContent=ok?'Copied ✓':'Copy failed';setTimeout(()=>b.textContent=o,1400);});
 }
 /* step 2 — the fix agent: safe rewrite + action plan + "fill these in" form checklist */
-async function scFix(L,findings,run){
+/* a friendly "couldn't load" box with a retry button (used by the fix + audit steps) */
+function scBusy(el,title,retry){
+  el.innerHTML=`${title?`<div class="chead"><span class="lbl">${title}</span></div>`:''}<div class="scbusy"><div><b>Suggestions didn’t load this time.</b><span>The free AI is busy right now. Wait a few seconds and press Try again. Your scan above is complete.</span></div><button class="btn primary sm">Try again</button></div>`;
+  el.querySelector('.scbusy button').onclick=()=>{el.innerHTML=`${title?`<div class="chead"><span class="lbl">${title}</span><span class="counter">Working…</span></div>`:''}<div class="skel" style="width:60%"></div><div class="skel" style="width:80%"></div>`;retry();};
+}
+async function scFix(L,findings,run,tries=0){
   let f;
   try{
     const r=await fetch('api/scan.php',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -2418,8 +2426,8 @@ async function scFix(L,findings,run){
     f=r.fix;
   }catch(e){
     if(run!==scRun)return;
-    const s=$('#scfix');if(s)s.innerHTML=`<div class="chead"><span class="lbl">🛠 How to make it safe &amp; better</span></div><div class="pvnote" style="color:var(--warn-ink)">⚠ The fix agent couldn’t finish (${esc(e.message||'error')}). <button class="btn ghost sm" id="scfixre">Try again</button></div>`;
-    const b=$('#scfixre');if(b)b.onclick=()=>{s.innerHTML='<div class="skel" style="width:60%"></div><div class="skel" style="width:80%"></div>';scFix(L,findings,run);};
+    if(tries<1){setTimeout(()=>{if(run===scRun)scFix(L,findings,run,tries+1);},3000);return;}   // one quiet retry first
+    const s=$('#scfix');if(s)scBusy(s,'🛠 How to make it safe &amp; better',()=>scFix(L,findings,run,1));
     return;
   }
   if(run!==scRun)return;

@@ -155,9 +155,8 @@ try {
           . 'Photos are the seller\'s own; Fees & off-Etsy contact; Search manipulation (tags & title); Product safety & labelling.';
     if ($provider !== 'anthropic') { $user .= "\n\nReturn ONLY the raw JSON, no code fences."; }
 
-    $raw = $client->message(scan_policy(), $user, ['max_tokens' => 7000, 'json_schema' => scan_schema(), 'parts' => $parts]);
-    $ai  = json_decode($raw, true);
-    if (!is_array($ai)) { throw new RuntimeException('The AI returned an unexpected format. Please try again.'); }
+    $ai = scan_ask($client, scan_policy(), $user, ['max_tokens' => 7000, 'json_schema' => scan_schema(), 'parts' => $parts],
+                   fn($j) => isset($j['verdict']) || isset($j['checklist']), 'scan');
 
     // ---- 4. merge + final verdict ----
     $byId = [];
@@ -343,8 +342,10 @@ SYS;
         'fill_in' => ['type' => 'array', 'items' => $o(['field' => $s(), 'status' => ['type' => 'string', 'enum' => ['missing', 'wrong', 'ok', 'check']], 'set_to' => $s(), 'why' => $s()])],
         'protect' => ['type' => 'array', 'items' => $s()],
     ]);
-    $fx = json_decode($client->message($system, $user, ['max_tokens' => 9000, 'json_schema' => $schema]), true);
-    if (!is_array($fx) || empty($fx['title'])) { throw new RuntimeException('The fix agent returned an unexpected format. Please try again.'); }
+    $fx = scan_ask($client, $system, $user, ['max_tokens' => 9000, 'json_schema' => $schema], fn($j) => !empty($j['title']) && is_string($j['title']), 'fix');
+    foreach (['steps', 'tags', 'materials', 'changes', 'photos', 'fill_in', 'protect'] as $k) { $fx[$k] = array_values(array_filter((array) ($fx[$k] ?? []))); }
+    $fx['decision'] = in_array($fx['decision'] ?? '', ['keep', 'keep_after_fix', 'remove'], true) ? $fx['decision'] : 'keep_after_fix';
+    $fx['who_made'] = is_array($fx['who_made'] ?? null) ? $fx['who_made'] : ['value' => '', 'advice' => ''];
 
     // ---- verify: nothing flagged may survive, and Etsy's limits must hold ----
     $removed = [];
@@ -373,6 +374,36 @@ SYS;
     $fx['materials'] = array_slice($mats, 0, 13);
     $fx['verify'] = ['checked' => $banned, 'auto_removed' => array_values(array_unique($removed)), 'tag_count' => count($fx['tags']), 'title_length' => mb_strlen($title)];
     return $fx;
+}
+
+/** Lenient JSON from a model: strips fences / chatter, unwraps a [ {...} ] list. null if unusable. */
+function scan_decode(string $raw): ?array {
+    $raw = trim($raw);
+    $raw = preg_replace('~^```[a-zA-Z]*\s*|\s*```$~', '', $raw);
+    $j = json_decode($raw, true);
+    if (!is_array($j)) {
+        $a = strpos($raw, '{'); $b = strrpos($raw, '}');
+        if ($a !== false && $b > $a) {
+            $s = substr($raw, $a, $b - $a + 1);
+            $j = json_decode($s, true);
+            if (!is_array($j)) { $j = json_decode(preg_replace('~,\s*([}\]])~', '$1', $s), true); }   // trailing commas
+        }
+    }
+    if (is_array($j) && array_is_list($j) && isset($j[0]) && is_array($j[0])) { $j = $j[0]; }
+    return is_array($j) ? $j : null;
+}
+
+/** Ask the model for JSON; if the answer is unusable, ask once more before giving up. */
+function scan_ask(object $client, string $system, string $user, array $opts, callable $ok, string $what): array {
+    $last = '';
+    for ($try = 0; $try < 2; $try++) {
+        $raw = $client->message($system, $user, $opts);
+        $j = scan_decode((string) $raw);
+        if ($j !== null && $ok($j)) { return $j; }
+        $last = mb_substr((string) $raw, 0, 300);
+        error_log("scan.php {$what}: unusable model output (try " . ($try + 1) . "): " . $last);
+    }
+    throw new RuntimeException('The AI was busy and sent an incomplete answer. Please try again.');
 }
 
 /** Etsy category id → "Home & Living > … > Tumblers". Etsy's seller taxonomy, cached on disk for 7 days. */
@@ -482,8 +513,10 @@ SYS;
                            'alt_status' => $e(['good', 'missing', 'improve', 'wrong']), 'alt_text' => $s()])),
         'photo_set' => $o(['missing_shots' => $a($s()), 'first_photo' => $s(), 'video' => $s()]),
     ]);
-    $au = json_decode($client->message($system, $user, ['max_tokens' => 9000, 'json_schema' => $schema, 'parts' => $parts]), true);
-    if (!is_array($au) || !isset($au['tags'])) { throw new RuntimeException('The audit agent returned an unexpected format. Please try again.'); }
+    $au = scan_ask($client, $system, $user, ['max_tokens' => 9000, 'json_schema' => $schema, 'parts' => $parts], fn($j) => isset($j['tags']) && is_array($j['tags']), 'audit');
+    foreach (['title', 'description', 'category', 'materials', 'photo_set'] as $k) { $au[$k] = is_array($au[$k] ?? null) ? $au[$k] : []; }
+    foreach (['issues', 'missing'] as $k) { $au['title'][$k] = (array) ($au['title'][$k] ?? []); $au['description'][$k] = (array) ($au['description'][$k] ?? []); }
+    $au['photos'] = (array) ($au['photos'] ?? []);
 
     // ---- enforce: flagged terms never pass, Etsy's limits hold, unseen photos aren't guessed ----
     $cut  = fn($t, $n) => mb_strlen($t) > $n ? rtrim(mb_substr($t, 0, $n)) : $t;
