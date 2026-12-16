@@ -31,6 +31,12 @@ try {
     $etsyKey  = trim((string) ($config['etsy_api_key'] ?? ''));
     $notes    = [];
 
+    if (($in['action'] ?? '') === 'create') {   // photo(s) → one complete, safe, SEO-optimized listing
+        $out = scan_create(scan_client($config, $provider), $in, $provider, $etsyKey);
+        if ($authUser) { els_history_add($authUser['email'], $authUser['name'] ?? '', 'create', mb_substr($out['title'] ?? '', 0, 80)); }
+        echo json_encode(['ok' => true, 'create' => $out], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        exit;
+    }
     if (($in['action'] ?? '') === 'audit') {   // step 2b: the "audit agent" — every tag, the description, category, each photo + alt text
         echo json_encode(['ok' => true, 'audit' => scan_audit(scan_client($config, $provider), $in, $provider)], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         exit;
@@ -364,6 +370,12 @@ SYS;
     $fx['decision'] = in_array($fx['decision'] ?? '', ['keep', 'keep_after_fix', 'remove'], true) ? $fx['decision'] : 'keep_after_fix';
     $fx['who_made'] = is_array($fx['who_made'] ?? null) ? $fx['who_made'] : ['value' => '', 'advice' => ''];
 
+    return scan_polish($fx, $banned);
+}
+
+/** Shared clean-up + Etsy rules for a written listing (fix agent and photo creator): removes flagged terms and
+ * off-Etsy contact, Title Case, 140 chars, 13 valid tags without near-duplicates, UK-spelling tags guaranteed. */
+function scan_polish(array $fx, array $banned): array {
     // ---- verify: nothing flagged may survive, and Etsy's limits must hold ----
     $removed = [];
     $re = fn($t) => '~(?<![\p{L}\p{N}])' . preg_quote($t, '~') . '(?![\p{L}\p{N}])~iu';
@@ -407,24 +419,24 @@ SYS;
     }
     // make sure 1-2 UK-spelling tags are really in the 13 (UK buyers), replacing the last tags if needed.
     // The model's uk_variants come first; UK forms of our own US-spelled tags/keywords are made here as a fallback.
-    $us2uk = ['watercolors' => 'watercolours', 'watercolor' => 'watercolour', 'colors' => 'colours', 'color' => 'colour', 'colorful' => 'colourful',
-              'personalized' => 'personalised', 'personalization' => 'personalisation', 'customized' => 'customised',
-              'organizer' => 'organiser', 'organizers' => 'organisers', 'favorite' => 'favourite', 'favorites' => 'favourites',
-              'jewelry' => 'jewellery', 'mom' => 'mum', 'moms' => 'mums', 'gray' => 'grey', 'center' => 'centre',
-              'centerpiece' => 'centrepiece', 'decor' => 'decor', 'diaper' => 'nappy', 'pants' => 'trousers', 'cozy' => 'cosy',
-              'mommy' => 'mummy', 'aluminum' => 'aluminium', 'monogrammed' => 'monogrammed', 'theater' => 'theatre', 'ornament' => 'ornament'];
+    $us2uk = scan_us2uk();
     $toUk = function (string $t) use ($us2uk): string {
         return preg_replace_callback('~[a-z]+~', fn($m) => $us2uk[$m[0]] ?? $m[0], mb_strtolower($t));
     };
-    $ukCands = (array) ($seo['uk_variants'] ?? []);
-    foreach (array_merge($tags, [(string) ($seo['primary_keyword'] ?? '')], (array) ($seo['keywords'] ?? [])) as $t) {
-        $u = $toUk((string) $t);
-        if ($u !== mb_strtolower((string) $t)) { $ukCands[] = $u; }
+    // best UK tags = the UK form of a tag we already chose (same search, UK spelling); then the primary keyword /
+    // keywords; the model's own uk_variants last. Up to 2 when they mirror our tags, otherwise just 1.
+    $fromTags = [];
+    foreach ($tags as $t) { $u = $toUk($t); if ($u !== $t) { $fromTags[] = $u; } }
+    $fromKw = [];
+    foreach (array_merge([(string) ($seo['primary_keyword'] ?? '')], (array) ($seo['keywords'] ?? [])) as $t) {
+        $u = $toUk((string) $t); if ($u !== mb_strtolower((string) $t)) { $fromKw[] = $u; }
     }
-    $seo['uk_variants'] = array_values(array_unique(array_filter(array_map(fn($u) => trim(mb_strtolower((string) $u)), $ukCands),
-                              fn($u) => $u !== '' && mb_strlen($u) <= 20 && str_contains($u, ' '))));
+    $clean = fn(array $a) => array_values(array_unique(array_filter(array_map(fn($u) => trim(mb_strtolower((string) $u)), $a),
+                              fn($u) => $u !== '' && mb_strlen($u) <= 20 && str_contains($u, ' ') && scan_uk_status($u)['uk'])));   // must really use a UK spelling
+    $fromTags = $clean($fromTags);
+    $seo['uk_variants'] = $clean(array_merge($fromTags, $fromKw, (array) ($seo['uk_variants'] ?? [])));
     $ukIn = 0;
-    foreach (array_slice($seo['uk_variants'], 0, 2) as $u) {
+    foreach (array_slice($seo['uk_variants'], 0, $fromTags ? 2 : 1) as $u) {
         $u = trim(preg_replace('~\s+~u', ' ', mb_strtolower((string) $u)));
         if ($u === '' || mb_strlen($u) > 20 || !str_contains($u, ' ') || $u !== $tidy($scrub($u))) { continue; }
         if (in_array($u, $tags, true)) { $ukIn++; continue; }
@@ -480,25 +492,240 @@ function scan_ask(object $client, string $system, string $user, array $opts, cal
     throw new RuntimeException('The AI was busy and sent an incomplete answer. Please try again.');
 }
 
+/** Photo(s) → ONE complete listing that passes every check. A quality gate in code asks the model to correct
+ *  anything that fails (title length, keyword position, 13 tags, UK tags, alt texts) once, before returning. */
+function scan_create(object $client, array $in, string $provider, string $etsyKey): array {
+    $images = [];
+    foreach (array_slice((array) ($in['images'] ?? []), 0, 4) as $d) {
+        if (is_string($d) && preg_match('~^data:(image/(?:jpeg|png|webp|gif));base64,([A-Za-z0-9+/=]+)$~', $d, $m) && strlen($m[2]) < 8000000) {
+            $images[] = ['inline_data' => ['mime_type' => $m[1], 'data' => $m[2]]];
+        }
+    }
+    if (!$images) { throw new RuntimeException('Add at least one product photo (JPG, PNG or WebP).'); }
+    $notes = mb_substr(trim((string) ($in['notes'] ?? '')), 0, 1500);
+    $n = count($images);
+    $parts = [];
+    foreach ($images as $i => $im) { $parts[] = ['text' => 'PHOTO ' . ($i + 1) . ':']; $parts[] = $im; }
+
+    $system = <<<'SYS'
+You are the best Etsy listing creator: an Etsy SEO expert for the US + UK markets AND a former Etsy Trust & Safety
+reviewer. From the seller's photo(s) and notes, write ONE complete listing that is ready to publish — accurate,
+policy-safe and built to rank. Get it right the first time.
+
+ACCURACY
+- Describe only what the photos show or the notes say. Never invent sizes, weights, materials, certifications or
+  quantities. If a fact buyers need is unknown (exact size, weight, care), write a clear placeholder in square brackets
+  in the description, e.g. "[Size: add height × width]", and list it in to_fill.
+- Read any text, logo or character visible in the photos. Brand names seen on PROPS or in the background (paint
+  tubes, phones, cups…) must never be named anywhere in the listing or alt text — describe them generically
+  ("tubes of acrylic paint") and add them to safety.ip_flags with kind "prop" and fix "crop or retake the photo".
+
+SAFETY (Etsy policies)
+- No trademarks/brands/characters/celebrities/copyrighted designs in the title, tags, description or alt text.
+  If the PRODUCT itself shows a logo, character or brand design, list it in safety.ip_flags and set
+  safety.status "unsafe" (or "caution" if it is only a small removable detail) with what to do.
+- No medical claims, no off-Etsy contact, no prohibited items wording, no keyword stuffing.
+- who_made: suggest the honest Etsy setting from the photos/notes (handmade-looking vs factory/supplier item).
+
+SEO (do keyword research FIRST, then write from it)
+- seo.primary_keyword: the 2-4 word phrase most buyers would type for exactly this item. seo.keywords: 8-12 long-tail
+  buyer phrases, each a different angle (item type, material, style, colour, occasion, recipient, use, size/set).
+- Title: 110-140 characters, Title Case, US spelling. It must READ like a product name: first a descriptive name
+  containing the primary_keyword within the first 40 characters (material + item + key detail), then 2-3 keyword
+  phrases that add new meaning, separated by commas. No word more than twice, no ALL CAPS, no emoji, no brand.
+- Tags: 16 candidates, best first (the best 13 valid are used). Each 2-4 words, HARD max 20 characters, lowercase,
+  natural buyer phrasing, factually true, every tag a different search (no plural/reordered duplicates). Where a key
+  word differs in UK English (personalised, colour, mum, jewellery, favourite, grey, organiser, centre…), add 1-3
+  UK-spelling tags and list them in seo.uk_variants.
+- Description: the first 160 characters contain the primary_keyword and say what it is and who it's for. Then short
+  scannable sections with simple headings: what it is / details & materials / size / personalisation (only if
+  relevant) / care / gift note. Plain, warm, specific. No links or contact info.
+- Category: the most specific real Etsy category path ("Home & Living > … > …").
+- alt_texts: one per photo, in order, 80-250 chars, for a blind shopper: the item first, then what is visible in THAT
+  photo (colour, material, angle, scene, any printed text). Use the primary keyword naturally in photo 1. No "image of".
+SYS;
+
+    $user = "SELLER NOTES (facts the photos can't show — trust these): " . ($notes !== '' ? $notes : '(none)')
+          . "\n\n{$n} photo(s) attached in order.\n\nReturn ONLY this JSON:\n"
+          . '{"product":{"what":string,"materials":[string],"colors":[string],"visible_text":string},'
+          . '"safety":{"status":"safe|caution|unsafe","ip_flags":[{"term":string,"kind":"trademark|copyright|character|celebrity|design|prop","fix":string}],"notes":[string]},'
+          . '"seo":{"primary_keyword":string,"keywords":[string],"uk_variants":[string (max 20 chars)]},'
+          . '"title":string,"tags":[16 strings, best first],"description":string,"materials":[string],'
+          . '"category":string,"attributes":{"primary_color":string,"secondary_color":string,"occasion":string,"style":[string]},'
+          . '"who_made":{"value":"i_did|someone_else|collective","why":string},"when_made":string,'
+          . '"alt_texts":[' . $n . ' strings, one per photo in order],"to_fill":[string]}';
+    if ($provider !== 'anthropic') { $user .= "\n\nReturn ONLY the raw JSON, no code fences."; }
+
+    $c = scan_ask($client, $system, $user, ['max_tokens' => 9000, 'parts' => $parts],
+                  fn($j) => !empty($j['title']) && is_array($j['tags'] ?? null) && !empty($j['description']), 'create');
+
+    $flags  = array_values(array_filter((array) ($c['safety']['ip_flags'] ?? []), fn($f) => is_array($f) && !empty($f['term'])));
+    $banned = array_values(array_unique(array_filter(array_map(fn($f) => trim((string) $f['term']), $flags), fn($t) => $t !== '' && mb_strlen($t) <= 60)));
+    $c = scan_polish($c, $banned);
+    $c['alt_texts'] = scan_alts((array) ($c['alt_texts'] ?? []), $banned, $n);
+
+    // ---- quality gate: anything that fails is sent back once, with the exact problems ----
+    $fails = scan_gate($c, $n);
+    $c['revised'] = false;
+    if ($fails) {
+        $fixUser = "This Etsy listing failed these checks:\n- " . implode("\n- ", $fails)
+                 . "\n\nCURRENT:\n" . json_encode(['primary_keyword' => $c['seo']['primary_keyword'] ?? '', 'keywords' => $c['seo']['keywords'] ?? [],
+                       'title' => $c['title'], 'tags' => $c['tags'], 'alt_texts' => $c['alt_texts'], 'product' => $c['product'] ?? []], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+                 . "\n\nFix ONLY what failed, keep everything else. Rules: title 110-140 chars, Title Case, primary keyword in the first 40 chars, "
+                 . "reads like a product name; 16 tag candidates, each 2-4 words and max 20 chars, lowercase, no duplicates, include 1-2 UK-spelling tags "
+                 . "where a word differs; alt_texts exactly {$n}, each 80-250 chars." . ($banned ? ' Never use: ' . implode(', ', $banned) . '.' : '')
+                 . "\nReturn ONLY JSON: {\"title\":string,\"tags\":[16 strings],\"alt_texts\":[{$n} strings],\"uk_variants\":[string]}"
+                 . ($provider !== 'anthropic' ? "\nReturn ONLY the raw JSON, no code fences." : '');
+        try {
+            $r = scan_ask($client, $system, $fixUser, ['max_tokens' => 3000], fn($j) => !empty($j['title']) && is_array($j['tags'] ?? null), 'create-revise');
+            $try = $c;
+            $try['title'] = $r['title'];
+            $try['tags'] = $r['tags'];
+            $try['seo']['uk_variants'] = array_merge((array) ($r['uk_variants'] ?? []), (array) ($c['seo']['uk_variants'] ?? []));
+            $try = scan_polish($try, $banned);
+            $try['alt_texts'] = count((array) ($r['alt_texts'] ?? [])) === $n ? scan_alts((array) $r['alt_texts'], $banned, $n) : $c['alt_texts'];
+            if (count(scan_gate($try, $n)) < count($fails)) { $c = $try; $c['revised'] = true; }   // keep the better version
+        } catch (Throwable $e) { error_log('scan.php create-revise: ' . $e->getMessage()); }
+    }
+
+    // category: must be a real Etsy category
+    $cat = scan_match_category($client, $provider, $etsyKey, (string) ($c['category'] ?? ''),
+        trim(($c['product']['what'] ?? '') . ' — ' . ($c['seo']['primary_keyword'] ?? '') . ' — ' . $c['title']));
+    $c['category'] = $cat['path'];
+    $c['category_verified'] = $cat['verified'];
+    $c['safety'] = ['status' => in_array($c['safety']['status'] ?? '', ['safe', 'caution', 'unsafe'], true) ? $c['safety']['status'] : ($flags ? 'caution' : 'safe'),
+                    'ip_flags' => $flags, 'notes' => array_values(array_filter((array) ($c['safety']['notes'] ?? []), 'is_string'))];
+    if ($flags && $c['safety']['status'] === 'safe') { $c['safety']['status'] = 'caution'; }
+    $c['checks'] = scan_checks($c, $n);
+    $c['to_fill'] = array_values(array_filter((array) ($c['to_fill'] ?? []), 'is_string'));
+    return $c;
+}
+
+/** Alt texts: one per photo, flagged terms removed, ≤250 chars. */
+function scan_alts(array $alts, array $banned, int $n): array {
+    $out = [];
+    for ($i = 0; $i < $n; $i++) {
+        $a = trim((string) ($alts[$i] ?? ''));
+        foreach ($banned as $t) { $a = preg_replace('~(?<![\p{L}\p{N}])' . preg_quote($t, '~') . '(?![\p{L}\p{N}])~iu', '', $a); }
+        $a = trim(preg_replace(['~\s{2,}~', '~^(image|photo|picture) of\s+~i'], [' ', ''], $a));
+        if (mb_strlen($a) > 250) { $a = rtrim(mb_substr($a, 0, 249)); $a = preg_replace('~\s+\S*$~u', '', $a) . '.'; }
+        $out[] = $a === '' ? '' : mb_strtoupper(mb_substr($a, 0, 1)) . mb_substr($a, 1);
+    }
+    return $out;
+}
+
+/** The checks a finished listing must pass — [ [name, passed(bool), detail], … ]. */
+function scan_checks(array $c, int $n): array {
+    $t = (string) ($c['title'] ?? ''); $lt = mb_strtolower($t); $tags = (array) ($c['tags'] ?? []);
+    $pk = mb_strtolower(trim((string) ($c['seo']['primary_keyword'] ?? '')));
+    $pos = $pk !== '' ? mb_strpos($lt, $pk) : false;
+    $words = array_count_values(array_filter(preg_split('~[^\p{L}]+~u', $lt), fn($w) => mb_strlen($w) > 3));
+    $avg = $tags ? array_sum(array_map('mb_strlen', $tags)) / count($tags) : 0;
+    $ukNeed = scan_uk_status($t . ' ' . implode(' ', $tags) . ' ' . implode(' ', (array) ($c['seo']['keywords'] ?? [])))['us'];
+    $ukTags = array_values(array_filter($tags, fn($x) => scan_uk_status($x)['uk']));
+    $alts = (array) ($c['alt_texts'] ?? []);
+    $altOk = count(array_filter($alts, fn($a) => mb_strlen($a) >= 60 && mb_strlen($a) <= 250)) === $n;
+    return [
+        ['Title length 110–140', mb_strlen($t) >= 110 && mb_strlen($t) <= 140, mb_strlen($t) . '/140'],
+        ['Main keyword in the first 40 characters', $pos !== false && $pos < 40, $pk !== '' ? '“' . $pk . '”' : 'no keyword'],
+        ['No word repeated more than twice', !array_filter($words, fn($c) => $c > 2), ''],
+        ['13/13 tags', count($tags) === 13, count($tags) . '/13'],
+        ['Every tag multi-word and ≤20 characters', $tags && !array_filter($tags, fn($x) => !str_contains($x, ' ') || mb_strlen($x) > 20), ''],
+        ['Tags use the space (avg 13+ chars)', $avg >= 13, round($avg) . '/20 avg'],
+        ['UK spelling tag for UK buyers', !$ukNeed || (bool) $ukTags, $ukTags ? implode(', ', $ukTags) : ($ukNeed ? 'missing' : 'no US/UK spelling differences')],
+        ['Keyword in the first 160 chars of the description', $pk !== '' && str_contains(mb_strtolower(mb_substr((string) ($c['description'] ?? ''), 0, 160)), $pk) , ''],
+        ['Alt text on every photo (screen-reader friendly)', $altOk, count(array_filter($alts)) . '/' . $n],
+        ['Real Etsy category', (bool) ($c['category_verified'] ?? false), (string) ($c['category'] ?? '')],
+        ['No trademark, brand or character in the product', !array_filter((array) ($c['safety']['ip_flags'] ?? []), fn($f) => ($f['kind'] ?? '') !== 'prop'), ''],
+        ['No brand names on props in the photos', !array_filter((array) ($c['safety']['ip_flags'] ?? []), fn($f) => ($f['kind'] ?? '') === 'prop'),
+            implode(', ', array_map(fn($f) => (string) $f['term'], array_filter((array) ($c['safety']['ip_flags'] ?? []), fn($f) => ($f['kind'] ?? '') === 'prop')))],
+    ];
+}
+
+/** Gate failures the model can fix (category and safety are handled in code / shown to the seller). */
+function scan_gate(array $c, int $n): array {
+    $c['category_verified'] = true; $c['safety']['ip_flags'] = [];
+    $f = [];
+    foreach (scan_checks($c, $n) as [$name, $ok, $detail]) { if (!$ok) { $f[] = $name . ($detail !== '' ? " (now: {$detail})" : ''); } }
+    if (!$f) { return []; }
+    // the description keyword check alone is not worth a second call
+    return array_values(array_filter($f, fn($x) => !str_starts_with($x, 'Keyword in the first 160')));
+}
+
+/** Pick a REAL Etsy category: exact match if the model wrote one, else shortlist 15 real paths by word overlap
+ *  (product words weighted on the last segment) and let the model choose among them in a small text call. */
+function scan_match_category(object $client, string $provider, string $key, string $path, string $context): array {
+    $map = scan_taxonomy_map($key);
+    $path = trim(preg_replace('~\s*(>|›|/)\s*~u', ' > ', $path));
+    if (!$map) { return ['path' => $path, 'verified' => false]; }
+    $low = mb_strtolower($path);
+    foreach ($map as $p) { if (mb_strtolower($p) === $low) { return ['path' => $p, 'verified' => true]; } }
+
+    $stem = fn($w) => preg_replace('~(ies)$~u', 'y', preg_replace('~(?<=[a-z]{3})s$~u', '', $w));
+    $toks = fn($s) => array_values(array_unique(array_map($stem, array_filter(preg_split('~[^\p{L}]+~u', mb_strtolower($s)), fn($w) => mb_strlen($w) > 2 && !in_array($w, ['and', 'the', 'for', 'with', 'set', 'gift', 'cute', 'handmade'], true)))));
+    $q = $toks($path . ' ' . $context);
+    $scored = [];
+    $parents = [];
+    foreach ($map as $p) { $parents[substr($p, 0, (int) strrpos($p, ' > '))] = true; }
+    foreach ($map as $p) {
+        if (isset($parents[$p])) { continue; }   // only the most specific (leaf) categories
+        $segs = array_map('trim', explode('>', mb_strtolower($p)));
+        $leaf = $toks(end($segs)); $all = $toks(implode(' ', $segs));
+        $s = 3 * count(array_intersect($leaf, $q)) + count(array_intersect($all, $q));
+        if ($s > 0) { $scored[$p] = $s - 0.01 * count($segs); }
+    }
+    arsort($scored);
+    $short = array_slice(array_keys($scored), 0, 15);
+    if (!$short) { return ['path' => $path, 'verified' => false]; }
+    try {
+        $u = "PRODUCT: {$context}\nThe seller's guess: {$path}\n\nPick the single most accurate Etsy category for this product from this list "
+           . "(it must be one of them, copied exactly):\n- " . implode("\n- ", $short) . "\n\nReturn ONLY JSON: {\"category\":string}"
+           . ($provider !== 'anthropic' ? "\nReturn ONLY the raw JSON, no code fences." : '');
+        $r = scan_ask($client, 'You map products to Etsy\'s category tree accurately.', $u, ['max_tokens' => 300], fn($j) => !empty($j['category']), 'category');
+        foreach ($short as $p) { if (mb_strtolower($p) === mb_strtolower(trim((string) $r['category']))) { return ['path' => $p, 'verified' => true]; } }
+    } catch (Throwable $e) { error_log('scan.php category: ' . $e->getMessage()); }
+    return ['path' => $short[0], 'verified' => true];
+}
+
+/** US → UK spellings that matter for Etsy search. */
+function scan_us2uk(): array {
+    return ['watercolors' => 'watercolours', 'watercolor' => 'watercolour', 'colors' => 'colours', 'color' => 'colour', 'colorful' => 'colourful',
+            'personalized' => 'personalised', 'personalization' => 'personalisation', 'customized' => 'customised',
+            'organizer' => 'organiser', 'organizers' => 'organisers', 'favorite' => 'favourite', 'favorites' => 'favourites',
+            'jewelry' => 'jewellery', 'mom' => 'mum', 'moms' => 'mums', 'gray' => 'grey', 'center' => 'centre',
+            'centerpiece' => 'centrepiece', 'diaper' => 'nappy', 'cozy' => 'cosy', 'mommy' => 'mummy', 'aluminum' => 'aluminium', 'theater' => 'theatre'];
+}
+/** Does the text use a word whose spelling differs in UK English? ['us' => bool, 'uk' => bool] */
+function scan_uk_status(string $s): array {
+    $m = scan_us2uk(); $s = mb_strtolower($s);
+    $has = fn(array $words) => (bool) preg_match('~\b(' . implode('|', array_map(fn($w) => preg_quote($w, '~'), $words)) . ')\b~u', $s);
+    return ['us' => $has(array_keys($m)), 'uk' => $has(array_values($m))];
+}
+
+/** Etsy's seller taxonomy as [id => "A > B > C"], cached on disk for 7 days. */
+function scan_taxonomy_map(string $key): array {
+    $file = dirname(__DIR__) . '/data/taxonomy-paths.json';
+    $map = is_file($file) && filemtime($file) > time() - 7 * 86400 ? json_decode((string) file_get_contents($file), true) : null;
+    if (is_array($map)) { return $map; }
+    if ($key === '') { return []; }
+    try { $tree = scan_etsy($key, '/application/seller-taxonomy/nodes'); } catch (Throwable $e) { return []; }
+    $map = [];
+    $walk = function (array $nodes, string $path) use (&$walk, &$map) {
+        foreach ($nodes as $n) {
+            $p = $path === '' ? (string) $n['name'] : $path . ' > ' . $n['name'];
+            $map[(string) $n['id']] = $p;
+            if (!empty($n['children'])) { $walk($n['children'], $p); }
+        }
+    };
+    $walk((array) ($tree['results'] ?? []), '');
+    if ($map) { @file_put_contents($file, json_encode($map, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)); }
+    return $map;
+}
+
 /** Etsy category id → "Home & Living > … > Tumblers". Etsy's seller taxonomy, cached on disk for 7 days. */
 function scan_category_path(string $key, int $id): string {
     if ($id <= 0) { return ''; }
-    $file = dirname(__DIR__) . '/data/taxonomy-paths.json';
-    $map = is_file($file) && filemtime($file) > time() - 7 * 86400 ? json_decode((string) file_get_contents($file), true) : null;
-    if (!is_array($map)) {
-        try { $tree = scan_etsy($key, '/application/seller-taxonomy/nodes'); } catch (Throwable $e) { return ''; }
-        $map = [];
-        $walk = function (array $nodes, string $path) use (&$walk, &$map) {
-            foreach ($nodes as $n) {
-                $p = $path === '' ? (string) $n['name'] : $path . ' > ' . $n['name'];
-                $map[(string) $n['id']] = $p;
-                if (!empty($n['children'])) { $walk($n['children'], $p); }
-            }
-        };
-        $walk((array) ($tree['results'] ?? []), '');
-        if ($map) { @file_put_contents($file, json_encode($map, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)); }
-    }
-    return (string) ($map[(string) $id] ?? '');
+    return (string) (scan_taxonomy_map($key)[(string) $id] ?? '');
 }
 
 /** The audit agent: judges every tag, the title, description, category and each photo (+ its alt text). */

@@ -489,6 +489,22 @@ td.sku{font-family:var(--mono);font-size:12.5px;color:var(--muted)}
 .chip.kw1{border-color:var(--accent);color:var(--accent);font-weight:700}
 .altchk{font-size:11.5px;font-weight:600;margin:-2px 0 6px}.altchk.ok{color:var(--ok-ink)}.altchk.bad{color:var(--warn-ink)}
 @media (max-width:640px){.scseo ul{grid-template-columns:1fr}}
+.sctabs{display:inline-flex;gap:4px;background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:4px;margin-bottom:16px}
+.sctabs button{border:0;background:none;padding:8px 16px;border-radius:9px;font:inherit;font-size:13.5px;font-weight:650;color:var(--muted);cursor:pointer}
+.sctabs button.on{background:var(--surface);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.crdrop{border:2px dashed var(--border);border-radius:14px;padding:18px;cursor:pointer;background:var(--surface);display:flex;flex-wrap:wrap;gap:12px;align-items:center;min-height:130px;transition:border-color .15s,background .15s}
+.crdrop:hover,.crdrop:focus,.crdrop.over{border-color:var(--accent);outline:none;background:color-mix(in srgb,var(--accent) 5%,var(--surface))}
+.crhint{flex:1;min-width:200px;display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;font-size:14px}
+.crhint span{font-size:12px;color:var(--muted)}
+.crdrop.has .crhint{align-items:flex-start;text-align:left}
+.crthumbs{display:contents}
+.crth{width:110px;height:110px;border-radius:10px;background:var(--surface-2) center/cover no-repeat;position:relative;flex:0 0 auto}
+.crth .n{position:absolute;left:6px;bottom:6px;background:rgba(0,0,0,.65);color:#fff;font-size:10.5px;font-weight:750;border-radius:99px;padding:1px 7px}
+.crth .x{position:absolute;top:5px;right:5px;width:22px;height:22px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;font-size:11px;cursor:pointer}
+.crnotes{width:100%;margin-top:10px;min-height:64px;padding:10px 12px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);color:var(--text);font:inherit;font-size:13.5px;resize:vertical;box-sizing:border-box}
+.crgrid{display:grid;grid-template-columns:1fr 1fr;gap:0 18px}
+@media (max-width:640px){.crgrid{grid-template-columns:1fr}}
+.crtoast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:#222;color:#fff;padding:9px 16px;border-radius:10px;font-size:13.5px;z-index:9999}
 @media (max-width:640px){.scverd{flex-direction:column;align-items:flex-start;padding:18px}.scchk{grid-template-columns:1fr}.scgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 /* ---- profit / fee calculator ---- */
@@ -2235,9 +2251,12 @@ function pvDraw(){
 /* ============ Listing Scanner — one listing: IP + policy + same product elsewhere → safe / not safe (api/scan.php) ============ */
 let scRun=0;
 const SC_WHO={i_did:'Made by me',someone_else:'Made by someone else (production partner)',collective:'Made by a member of my shop'};
-function renderScan(){
+function renderScan(mode){
   const w=frame();
-  w.innerHTML=`<section class="hero-input">
+  w.innerHTML=`<div class="sctabs"><button data-m="scan" class="${mode==='create'?'':'on'}">🔍 Scan my listing</button><button data-m="create" class="${mode==='create'?'on':''}">📷 Create from photo</button></div><div id="scmode"></div>`;
+  $$('.sctabs button').forEach(b=>b.onclick=()=>{scRun++;renderScan(b.dataset.m);});
+  if(mode==='create'){crRender();return;}
+  $('#scmode').innerHTML=`<section class="hero-input">
     <div class="chead" style="margin-bottom:6px"><span class="lbl">✦ Listing Scanner</span></div>
     <p class="hint" style="margin:0 0 14px 2px">Paste one of your Etsy listing links. It checks the title, tags, description <b>and photos</b> against Etsy’s rules: trademarks, copyright, prohibited items, Creativity Standards and more. It also searches Etsy for the <b>same product in other shops</b>, then tells you if the listing is safe to keep.</p>
     <div class="urlrow">
@@ -2250,6 +2269,140 @@ function renderScan(){
   </section>
   <div id="scout" style="margin-top:20px"></div>`;
   $('#scgo').onclick=scScan;$('#scurl').addEventListener('keydown',e=>{if(e.key==='Enter')scScan();});
+}
+/* ---- Create from photo: photos (+ optional notes) → one finished, safe, SEO-ready listing ---- */
+let crPhotos=[];
+function crToast(m){const d=document.createElement('div');d.className='crtoast';d.textContent=m;document.body.appendChild(d);setTimeout(()=>d.remove(),2200);}
+const CR_WHEN={made_to_order:'Made to order',before_2007:'Before 2007'};
+const crWhen=v=>CR_WHEN[v]||String(v||'').replace(/^(\d{4})_(\d{4})$/,'$1 – $2').replace(/_/g,' ');
+function crRender(){
+  $('#scmode').innerHTML=`<section class="hero-input">
+    <div class="chead" style="margin-bottom:6px"><span class="lbl">✦ Create a listing from your photos</span></div>
+    <p class="hint" style="margin:0 0 14px 2px">Paste (<b>Ctrl+V</b>), drop or choose up to 4 product photos. You get one finished listing: an SEO title, 13 tags for US + UK buyers, description, category, materials, alt text for every photo and the Etsy settings. It is checked for trademarks and Etsy rules before you see it.</p>
+    <div class="crdrop" id="crdrop" tabindex="0"><input type="file" id="crfile" accept="image/*" multiple hidden>
+      <div class="crthumbs" id="crthumbs"></div>
+      <div class="crhint" id="crhint"><b>📋 Paste, drop or click to add photos</b><span>JPG, PNG or WebP · up to 4 · first photo = main photo</span></div></div>
+    <textarea id="crnotes" class="crnotes" maxlength="1500" placeholder="Optional, but makes it more accurate: size, material, how it’s made, set or single, colours, personalisation… e.g. “Set of 3, about 2 inches each, handmade from polymer clay”"></textarea>
+    <div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn primary" id="crgo">Create my listing</button></div>
+  </section>
+  <div id="crout" style="margin-top:20px"></div>`;
+  const drop=$('#crdrop'),file=$('#crfile');
+  drop.onclick=e=>{if(!e.target.closest('.crthumbs .x'))file.click();};
+  drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();file.click();}};
+  file.onchange=()=>{crAdd([...file.files]);file.value='';};
+  drop.ondragover=e=>{e.preventDefault();drop.classList.add('over');};
+  drop.ondragleave=()=>drop.classList.remove('over');
+  drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');crAdd([...e.dataTransfer.files]);};
+  $('#crgo').onclick=crCreate;
+  crThumbs();
+}
+/* paste anywhere on the page while the Create tab is open */
+document.addEventListener('paste',e=>{
+  if(!$('#crdrop'))return;
+  const fs=[...(e.clipboardData&&e.clipboardData.items||[])].filter(i=>i.kind==='file'&&i.type.startsWith('image/')).map(i=>i.getAsFile()).filter(Boolean);
+  if(fs.length){e.preventDefault();crAdd(fs);}
+});
+/* shrink to ≤1600px JPEG in the browser: faster upload, well under the server limit */
+function crShrink(f){
+  return new Promise((ok,bad)=>{
+    const u=URL.createObjectURL(f),im=new Image();
+    im.onload=()=>{const k=Math.min(1,1600/Math.max(im.width,im.height)),c=document.createElement('canvas');
+      c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);
+      const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(im,0,0,c.width,c.height);
+      URL.revokeObjectURL(u);ok({src:c.toDataURL('image/jpeg',.88),w:im.width,h:im.height});};
+    im.onerror=()=>{URL.revokeObjectURL(u);bad();};
+    im.src=u;
+  });
+}
+async function crAdd(files){
+  for(const f of files.filter(f=>f.type.startsWith('image/'))){
+    if(crPhotos.length>=4){crToast('Up to 4 photos');break;}
+    try{crPhotos.push(await crShrink(f));}catch(e){crToast('Could not read that image');}
+  }
+  crThumbs();
+}
+function crThumbs(){
+  const t=$('#crthumbs');if(!t)return;
+  t.innerHTML=crPhotos.map((p,i)=>`<div class="crth" style="background-image:url('${p.src}')">${i===0?'<span class="n">Main</span>':`<span class="n">${i+1}</span>`}<button class="x" data-i="${i}" aria-label="Remove photo">✕</button></div>`).join('');
+  t.querySelectorAll('.x').forEach(b=>b.onclick=e=>{e.stopPropagation();crPhotos.splice(+b.dataset.i,1);crThumbs();});
+  $('#crhint').style.display=crPhotos.length>=4?'none':'';
+  $('#crdrop').classList.toggle('has',crPhotos.length>0);
+}
+async function crCreate(){
+  const out=$('#crout'),go=$('#crgo');
+  if(!crPhotos.length){crToast('Add at least one photo first');$('#crdrop').focus();return;}
+  const run=++scRun;
+  go.disabled=true;go.textContent='Creating…';
+  const steps=['Looking closely at your photos','Checking for brands, logos & characters','Researching US + UK buyer keywords','Writing title, 13 tags & description','Matching the exact Etsy category','Final quality check (every rule)'];
+  out.innerHTML=`<section class="card pad"><div class="chead"><span class="lbl">Creating your listing…</span><span class="counter">30–90 sec</span></div><ul class="scsteps" id="crsteps">${steps.map(s=>`<li><i></i>${s}</li>`).join('')}</ul></section>`;
+  let k=0;const tick=()=>{$$('#crsteps li').forEach((x,i)=>{x.className=i<k?'done':i===k?'on':'';});};tick();
+  const tm=setInterval(()=>{if(k<steps.length-1){k++;tick();}},9000);
+  const shots=crPhotos.slice();
+  const ask=()=>fetch('api/scan.php',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({action:'create',token:getToken(),images:shots.map(p=>p.src),notes:($('#crnotes').value||'').trim()})}).then(r=>r.json());
+  try{
+    let r;
+    try{r=await ask();if(r.error)throw new Error(r.error);}
+    catch(e){if(run!==scRun)return;await new Promise(z=>setTimeout(z,3000));r=await ask();}   // one quiet retry
+    if(run!==scRun)return;
+    if(r.error||!r.create){scBusy(out,'',crCreate);out.querySelector('.scbusy b').textContent='The listing wasn’t created this time.';out.querySelector('.scbusy span').textContent='The free AI is busy right now. Wait a few seconds and press Try again.';}
+    else crDraw(r.create,shots);
+  }catch(e){if(run===scRun){scBusy(out,'',crCreate);out.querySelector('.scbusy b').textContent='The listing wasn’t created this time.';out.querySelector('.scbusy span').textContent='Network or AI hiccup. Press Try again.';}}
+  finally{clearInterval(tm);if(run===scRun){go.disabled=false;go.textContent='Create my listing';}}
+}
+function crDraw(c,shots){
+  const flags=(c.safety&&c.safety.ip_flags)||[],props=flags.filter(f=>f.kind==='prop'),bad=flags.filter(f=>f.kind!=='prop');
+  const checks=c.checks||[],fails=checks.filter(x=>!x[1]);
+  const seo=c.seo||{},uk=seo.uk_variants||[],tags=c.tags||[],alts=c.alt_texts||[];
+  const st=bad.length?['likely_violation','⛔ Not safe to sell as it is',`This product shows ${bad.map(f=>'“'+f.term+'”').join(', ')}. That is someone else’s brand or character, so Etsy can remove it. See what to change below.`]
+    :fails.length?['caution','⚠️ Almost ready: one thing to fix first',fails.map(x=>x[0]+(x[2]?' ('+x[2]+')':'')).join(' · ')]
+    :['ok','✅ Ready to list','Every SEO and safety check passed. Copy each part into Etsy as it is.'];
+  const cp=(id,label)=>`<button class="btn ghost sm" data-cp="${id}">${label||'Copy'}</button>`;
+  const at=c.attributes||{},atList=Object.keys(at).filter(k=>at[k]&&(!Array.isArray(at[k])||at[k].length))
+    .map(k=>[k.replace(/_/g,' ').replace(/^./,s=>s.toUpperCase()),Array.isArray(at[k])?at[k].join(', '):String(at[k])]);
+  const fill=c.to_fill||[];
+  const out=$('#crout');
+  out.innerHTML=`<div class="stack">
+    <div class="banner ${st[0]}"><div><div class="bh">${st[1]}</div><div style="font-size:13.5px">${esc(st[2])}</div></div></div>
+    <section class="card pad"><div class="chead"><span class="lbl">Quality check<span class="n">${checks.length-fails.length}/${checks.length}</span></span>${c.category_verified?'<span class="counter">Checked in code, not just by AI</span>':''}</div>
+      <ul class="scquick">${checks.map(x=>`<li class="${x[1]?'ok':'bad'}"><i>${x[1]?'✓':'✕'}</i><span>${esc(x[0])}${x[2]?` <span class="muted">· ${esc(x[2])}</span>`:''}</span></li>`).join('')}</ul></section>
+    ${flags.length?`<section class="card pad"><div class="chead"><span class="lbl">Fix before you publish<span class="n">${flags.length}</span></span></div>
+      <ul class="pviss">${flags.map(f=>`<li class="${f.kind==='prop'?'amber':'red'}"><span class="pol">${f.kind==='prop'?'Brand in photo':esc(f.kind)}</span><q>${esc(f.term)}</q> — ${esc(f.fix||'')}</li>`).join('')}</ul>
+      ${props.length&&!bad.length?'<p class="hint" style="margin:8px 0 0">This is only a prop in the background, not your product. Crop it out or retake that photo. The text below is already clean.</p>':''}</section>`:''}
+    <section class="card pad scfix"><div class="chead"><span class="lbl">Your listing: copy &amp; paste into Etsy</span>${cp('all','Copy everything')}</div>
+      <div class="scfld"><div class="h"><b>Title</b><span class="counter">${c.title.length}/140</span>${cp('t')}</div><div class="new">${esc(c.title)}</div></div>
+      <div class="scfld"><div class="h"><b>Tags</b><span class="counter">${tags.length}/13</span>${cp('g','Copy all')}</div>
+        <div class="chips">${tags.map(t=>`<span class="chip static${uk.includes(t)?' uk':''}">${esc(t)}<small class="muted">${t.length}</small></span>`).join('')}</div>
+        ${tags.some(t=>uk.includes(t))?'<div class="muted" style="font-size:12px;margin-top:6px">🇬🇧 Highlighted tags use UK spelling, so UK buyers find you too. The title uses US spelling for Etsy’s biggest market.</div>':''}</div>
+      ${seo.primary_keyword?`<div class="scfld"><div class="h"><b>Keywords it targets</b><span class="muted" style="font-size:12px">US + UK buyer searches</span></div>
+        <div class="chips"><span class="chip static kw1">★ ${esc(seo.primary_keyword)}</span>${(seo.keywords||[]).filter(k=>k!==seo.primary_keyword).map(k=>`<span class="chip static">${esc(k)}</span>`).join('')}</div></div>`:''}
+      <div class="scfld"><div class="h"><b>Description</b>${cp('d')}</div><div class="new desc">${esc(c.description||'')}</div></div>
+      <div class="crgrid">
+        <div class="scfld"><div class="h"><b>Category</b>${cp('c')}</div><div class="new">${esc(c.category||'')}</div></div>
+        ${(c.materials||[]).length?`<div class="scfld"><div class="h"><b>Materials</b>${cp('m')}</div><div class="new">${esc(c.materials.join(', '))}</div></div>`:''}
+        <div class="scfld"><div class="h"><b>Who made it?</b></div><div class="new">${esc(SC_WHO[(c.who_made||{}).value]||(c.who_made||{}).value||'')}</div>${(c.who_made||{}).why?`<div class="muted" style="font-size:12px;margin-top:4px">${esc(c.who_made.why)}</div>`:''}</div>
+        ${c.when_made?`<div class="scfld"><div class="h"><b>When was it made?</b></div><div class="new">${esc(crWhen(c.when_made))}</div></div>`:''}
+      </div>
+      ${atList.length?`<div class="scfld"><div class="h"><b>Attributes</b><span class="muted" style="font-size:12px">Etsy’s optional fields; filling them helps search filters</span></div>
+        <div class="scform">${atList.map(([k,v])=>`<div><div><b>${esc(k)}</b><span class="to">→ ${esc(v)}</span></div></div>`).join('')}</div></div>`:''}
+      <div class="sugt" style="margin-top:16px">Alt text for each photo</div>
+      <p class="hint" style="margin:0 0 8px">On Etsy, open each photo → <b>Add alt text</b>. It helps screen-reader users and Google image search.</p>
+      <div class="scphotos">${alts.map((a,i)=>`<div class="scph"><div class="im" style="background-image:url('${shots[i]?shots[i].src:''}')"><span class="n">${i===0?'Main photo':'Photo '+(i+1)}</span></div>
+        <div class="bd"><div class="alt"><span>Alt text ${cp('a'+i)}</span><div class="nw">${esc(a)}</div>${scAltCheck(a,[seo.primary_keyword||''])}</div></div></div>`).join('')}</div>
+      ${fill.length?`<div class="sugt" style="margin-top:16px">Only you know these: check them</div>
+        <ul class="tips">${fill.map(x=>`<li>${esc(typeof x==='string'?x:(x.field||'')+(x.why?' — '+x.why:''))}</li>`).join('')}</ul>
+        ${/\[[^\]]+\]/.test(c.description||'')?'<p class="hint" style="margin:4px 0 0">Replace each <b>[placeholder]</b> in the description with your real detail before publishing.</p>':''}`:''}
+    </section>
+    <p class="muted" style="font-size:12px;margin:0 2px">Written from your photos and notes only. Nothing is guessed: anything the photos can’t show is marked for you to fill in. An AI check against Etsy’s policies, not legal advice.</p>
+  </div>`;
+  const val={t:c.title,g:tags.join(', '),d:c.description||'',c:c.category||'',m:(c.materials||[]).join(', '),
+    all:'TITLE:\n'+c.title+'\n\nTAGS:\n'+tags.join(', ')+'\n\nDESCRIPTION:\n'+(c.description||'')+'\n\nCATEGORY:\n'+(c.category||'')+'\n\nMATERIALS:\n'+(c.materials||[]).join(', ')
+      +'\n\nWHO MADE IT: '+(SC_WHO[(c.who_made||{}).value]||'')+'\nWHEN MADE: '+crWhen(c.when_made)
+      +(atList.length?'\n\nATTRIBUTES:\n'+atList.map(([k,v])=>k+': '+v).join('\n'):'')
+      +'\n\nALT TEXT:\n'+alts.map((a,i)=>'Photo '+(i+1)+': '+a).join('\n')};
+  alts.forEach((a,i)=>val['a'+i]=a);
+  out.querySelectorAll('[data-cp]').forEach(b=>b.onclick=async()=>{const ok=await copyText(val[b.dataset.cp]);const o=b.textContent;b.textContent=ok?'Copied ✓':'Copy failed';setTimeout(()=>b.textContent=o,1400);});
+  out.scrollIntoView({behavior:'smooth',block:'start'});
 }
 async function scScan(){
   const url=$('#scurl').value.trim(),text=($('#sctext').value||'').trim(),go=$('#scgo'),out=$('#scout');
