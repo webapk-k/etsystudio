@@ -388,6 +388,45 @@ td.sku{font-family:var(--mono);font-size:12.5px;color:var(--muted)}
 .pvsafe{font-size:12.5px;color:var(--ok-ink);margin-top:6px}
 @media (max-width:640px){.pvstats{grid-template-columns:repeat(2,minmax(0,1fr))}.pvrow{padding:12px;gap:10px}.pvimg{width:48px;height:48px}}
 
+/* ---- listing scanner ---- */
+.scpaste{margin-top:12px;position:relative;z-index:1}
+.scpaste summary{cursor:pointer;font-size:13px;color:var(--muted);font-weight:600}
+.scpaste textarea{width:100%;min-height:110px;margin-top:8px;border:1px solid var(--border);border-radius:12px;padding:10px 12px;background:var(--surface);color:var(--text);font:inherit;font-size:13px;resize:vertical}
+.scverd{display:flex;gap:20px;align-items:center;border-radius:var(--r);padding:22px 24px;margin-bottom:16px}
+.scverd.safe{background:var(--ok-bg)}.scverd.caution{background:var(--warn-bg)}.scverd.unsafe{background:var(--err-bg)}
+.scverd .big{font-size:22px;font-weight:800;line-height:1.2}
+.scverd.safe .big{color:var(--ok-ink)}.scverd.caution .big{color:var(--warn-ink)}.scverd.unsafe .big{color:var(--err-ink)}
+.scverd p{margin:6px 0 0;font-size:14px;line-height:1.55;color:var(--text)}
+.scgauge{--v:0;--c:var(--ok);width:92px;height:92px;flex:0 0 auto;border-radius:50%;display:grid;place-items:center;
+  background:radial-gradient(closest-side,var(--surface) 76%,transparent 77% 100%),conic-gradient(var(--c) calc(var(--v)*1%),var(--sunken) 0)}
+.scgauge b{font-size:24px;line-height:1;text-align:center}.scgauge small{display:block;font-size:10.5px;font-weight:650;color:var(--muted);margin-top:2px}
+.sclist{display:flex;gap:14px;align-items:center}
+.sclist .pvimg{width:76px;height:76px}
+.scmeta{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.scmeta span{font-size:11.5px;font-weight:650;border-radius:99px;padding:2px 9px;background:var(--surface-2);border:1px solid var(--border);color:var(--muted)}
+.scgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}
+.scdup{border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--surface);text-decoration:none;color:var(--text);display:flex;flex-direction:column}
+.scdup:hover{border-color:var(--accent-line)}
+.scdup .im{aspect-ratio:170/135;background:var(--surface-2) center/cover no-repeat;position:relative}
+.scdup .im .pvpill{position:absolute;top:8px;left:8px}
+.scdup .bd{padding:9px 10px;font-size:12.5px;line-height:1.4}
+.scdup .bd b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:650}
+.scdup .bd .muted{font-size:11.5px;margin-top:4px}
+.scchk{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.scchk>div{display:flex;gap:9px;align-items:flex-start;padding:9px 11px;border-radius:10px;background:var(--surface-2);font-size:13px;line-height:1.4}
+.scchk i{font-style:normal;flex:0 0 auto;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:11px;font-weight:800}
+.scchk .pass i{background:var(--ok)}.scchk .warn i{background:var(--warn)}.scchk .fail i{background:var(--err)}
+.scchk b{display:block;font-weight:650}.scchk span{color:var(--muted);font-size:12px}
+.sclinks{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.sclinks a{text-decoration:none}
+.scsteps{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:9px}
+.scsteps li{display:flex;gap:10px;align-items:center;font-size:13.5px;color:var(--faint)}
+.scsteps li i{width:18px;height:18px;border-radius:50%;border:2px solid var(--border-2);flex:0 0 auto}
+.scsteps li.on{color:var(--text);font-weight:650}.scsteps li.on i{border-color:var(--accent);border-top-color:transparent;animation:spin .8s linear infinite}
+.scsteps li.done{color:var(--ok-ink)}.scsteps li.done i{border-color:var(--ok);background:var(--ok)}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (max-width:640px){.scverd{flex-direction:column;align-items:flex-start;padding:18px}.scchk{grid-template-columns:1fr}.scgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
 /* ---- profit / fee calculator ---- */
 .calc{display:grid;grid-template-columns:1fr 1fr;gap:14px 22px}
 .calc .field{display:flex;flex-direction:column;gap:5px}
@@ -693,6 +732,7 @@ body.showing-landing .topbar .brand{display:flex}
     <button class="sb-item" data-view="imgopt"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></svg>Image Optimize</button>
     <button class="sb-item sb-sub" data-view="imgregen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z"/><path d="M19 15v4M17 17h4"/></svg>Image Regenerate</button>
     <button class="sb-item" data-view="policy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>Policy Violation</button>
+    <button class="sb-item" data-view="scan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="m8 12 3 3 5-6"/></svg>Listing Scanner</button>
     <div class="sb-sep"></div>
     <button class="sb-item" data-view="plans"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l3 6.3 6.9.9-5 4.8 1.2 6.9L12 18.6 5.9 20.9 7.1 14l-5-4.8 6.9-.9L12 2Z"/></svg>Plans &amp; Pricing</button>
   </nav>
@@ -1290,6 +1330,7 @@ function showView(v){
   else if(v==='imgopt')renderImgOpt();
   else if(v==='imgregen')renderImgRegen();
   else if(v==='policy')renderPolicy();
+  else if(v==='scan')renderScan();
   else if(v==='plans')renderPaywall(false);
 }
 function openSidebar(){const s=$('#sidebar');if(s)s.classList.add('open');const b=$('#sbBackdrop');if(b)b.classList.add('show');}
@@ -2125,6 +2166,103 @@ function pvDraw(){
   $('#pvexp').onclick=()=>{const c=s=>'"'+String(s).replace(/"/g,'""')+'"';
     dl('policy-report.csv','text/csv','title,status,policy,severity,match,problem,fix,url\n'+pv.list.map(l=>{const s=pvStatus(l),is=pvIssues(l);
       return (is.length?is:[{}]).map(i=>[l.title,lbl[s],i.policy||'',i.severity||'',i.match||'',i.text||'',i.fix||'',l.url].map(c).join(',')).join('\n');}).join('\n'));};
+}
+
+/* ============ Listing Scanner — one listing: IP + policy + same product elsewhere → safe / not safe (api/scan.php) ============ */
+let scRun=0;
+const SC_WHO={i_did:'Made by me',someone_else:'Made by someone else (production partner)',collective:'Made by a member of my shop'};
+function renderScan(){
+  const w=frame();
+  w.innerHTML=`<section class="hero-input">
+    <div class="chead" style="margin-bottom:6px"><span class="lbl">✦ Listing Scanner</span></div>
+    <p class="hint" style="margin:0 0 14px 2px">Paste one of your Etsy listing links. It checks the title, tags, description <b>and photos</b> against Etsy’s rules: trademarks, copyright, prohibited items, Creativity Standards and more. It also searches Etsy for the <b>same product in other shops</b>, then tells you if the listing is safe to keep.</p>
+    <div class="urlrow">
+      <div class="urlbox"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>
+        <input id="scurl" placeholder="https://www.etsy.com/listing/1234567890/your-product" autocomplete="off"></div>
+      <button class="btn primary" id="scgo">Scan listing</button>
+    </div>
+    <details class="scpaste"><summary>Listing not public yet? Paste its title, tags &amp; description instead</summary>
+      <textarea id="sctext" placeholder="Title…&#10;Tags: tag one, tag two…&#10;Description…"></textarea></details>
+  </section>
+  <div id="scout" style="margin-top:20px"></div>`;
+  $('#scgo').onclick=scScan;$('#scurl').addEventListener('keydown',e=>{if(e.key==='Enter')scScan();});
+}
+async function scScan(){
+  const url=$('#scurl').value.trim(),text=($('#sctext').value||'').trim(),go=$('#scgo'),out=$('#scout');
+  if(!url&&!text){$('#scurl').focus();return;}
+  const run=++scRun;
+  go.disabled=true;go.textContent='Scanning…';
+  const steps=['Reading your listing from Etsy','Applying Etsy’s policy rulebook','Searching Etsy for the same product','Comparing photos & checking trademarks','Working out the verdict'];
+  out.innerHTML=`<section class="card pad"><div class="chead"><span class="lbl">Scanning…</span><span class="counter">20–60 sec</span></div><ul class="scsteps" id="scsteps">${steps.map(s=>`<li><i></i>${s}</li>`).join('')}</ul></section>`;
+  let k=0;const tick=()=>{const li=$$('#scsteps li');li.forEach((x,i)=>{x.className=i<k?'done':i===k?'on':'';});};tick();
+  const tm=setInterval(()=>{if(k<steps.length-1){k++;tick();}},6500);
+  try{
+    const r=await fetch('api/scan.php',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({url:url||'https://www.etsy.com/listing/0/'+encodeURIComponent(text.split('\n')[0].slice(0,80)),text,token:getToken()})}).then(r=>r.json());
+    if(run!==scRun)return;
+    if(r.error)out.innerHTML=`<div class="banner caution"><span class="ic">!</span><div class="pvnote">${esc(r.error)}</div></div>`;
+    else scDraw(r);
+  }catch(e){if(run===scRun)out.innerHTML=`<div class="banner caution"><span class="ic">!</span><div class="pvnote">Network error — please try again.</div></div>`;}
+  finally{clearInterval(tm);if(run===scRun){go.disabled=false;go.textContent='Scan listing';}}
+}
+function scDraw(r){
+  const L=r.listing||{},lc=s=>String(s||'').toLowerCase();
+  // instant rule checks (same rules as Policy Violation) as a safety net under the AI review
+  const known=[...(r.ip||[]).map(x=>lc(x.term)),...(r.issues||[]).map(x=>lc(x.match))].filter(Boolean);
+  const extra=pvRules(L).filter(x=>!x.match||!known.some(k=>k.includes(lc(x.match))||lc(x.match).includes(k)))
+    .map(x=>({...x,where:(x.text.match(/\(in (\w+)\)/)||[])[1]||'',text:x.text.replace(/ \(in \w+\)$/,'')}));
+  const issues=[...(r.issues||[]),...extra].sort((a,b)=>(a.severity==='red'?0:1)-(b.severity==='red'?0:1));
+  const ip=r.ip||[];
+  let verdict=r.verdict,score=r.risk_score||0;
+  if(extra.some(x=>x.severity==='red')){verdict='unsafe';score=Math.max(score,70);}
+  else if(extra.length&&verdict==='safe'){verdict='caution';score=Math.max(score,35);}
+  const V={safe:['✅ Safe to keep','No trademark, copyright or policy problems were found.','var(--ok)'],
+           caution:['⚠️ Risky — fix before keeping','There are problems that can get this listing reported or removed.','var(--warn)'],
+           unsafe:['⛔ Not safe — remove or fix now','This listing has clear violations. Etsy may remove it or put your shop at risk.','var(--err)']}[verdict]||['','',''];
+  const D=r.duplicates||{},M=D.matches||[],same=M.filter(m=>m.match==='same').length;
+  const img=(L.images&&L.images[0]&&(L.images[0].large||L.images[0].thumb))||'';
+  const q=encodeURIComponent(D.query||L.title||'');
+  const iss=x=>`<li class="${x.severity}"><span class="pol">${esc(x.policy||x.kind||'')}</span>${x.match?`<q>${esc(x.match)}</q> — `:''}${esc(x.text)}${x.where?` <span class="muted">(in ${esc(x.where)})</span>`:''}<span class="fix">✎ ${esc(x.fix)}</span></li>`;
+  const chk=r.checklist||[];
+  $('#scout').innerHTML=`<div class="stack">
+    <div class="scverd ${verdict}">
+      <div class="scgauge" style="--v:${score};--c:${V[2]}"><div><b>${score}</b><small>RISK / 100</small></div></div>
+      <div><div class="big">${V[0]}</div><p>${esc(r.summary||V[1])}</p></div>
+    </div>
+    ${(r.notes||[]).length?`<div class="banner caution"><div class="pvnote">ⓘ ${r.notes.map(esc).join('<br>')}</div></div>`:''}
+    <section class="card pad"><div class="sclist">
+      <div class="pvimg" ${img?`style="background-image:url('${esc(img)}')"`:''}></div>
+      <div style="min-width:0"><div class="pvtitle">${L.url?`<a href="${esc(L.url)}" target="_blank" rel="noopener">${esc(L.title)}</a>`:`<span class="t">${esc(L.title)}</span>`}</div>
+        <div class="scmeta">${[L.shop&&'Shop: '+L.shop,L.price,L.who_made&&(SC_WHO[L.who_made]||L.who_made),L.production_partners?L.production_partners+' production partner(s)':'',
+          L.views&&L.views+' views',L.favorites&&L.favorites+' favourites',(L.tags||[]).length&&(L.tags.length+' tags')].filter(Boolean).map(x=>`<span>${esc(x)}</span>`).join('')}</div></div></div></section>
+
+    <section class="card pad"><div class="chead"><span class="lbl">Trademark &amp; copyright<span class="n">${ip.length}</span></span></div>
+      ${ip.length?`<ul class="pviss">${ip.map(x=>`<li class="${x.severity}"><span class="pol">${esc({trademark:'Trademark',copyright:'Copyright',publicity:'Celebrity',design:'Design'}[x.kind]||x.kind)}</span><q>${esc(x.term)}</q>${x.owner?` — owned by <b>${esc(x.owner)}</b>`:''} <span class="muted">(in ${esc(x.where)})</span><br>${esc(x.text)}
+        <span class="fix">✎ ${esc(x.fix)} · <a href="https://www.google.com/search?q=${encodeURIComponent('"'+x.term+'" registered trademark')}" target="_blank" rel="noopener">Check the trademark ↗</a></span></li>`).join('')}</ul>`
+        :'<div class="pvsafe">✓ No trademarks, brand names, characters or copyrighted material found in the text or photos.</div>'}
+      <div class="muted" style="font-size:12.5px;margin-top:10px">📷 Photos: ${esc(r.photo_findings||'—')}</div></section>
+
+    <section class="card pad"><div class="chead"><span class="lbl">Other policy problems<span class="n">${issues.length}</span></span></div>
+      ${issues.length?`<ul class="pviss">${issues.map(iss).join('')}</ul>`:'<div class="pvsafe">✓ No other policy problems found.</div>'}</section>
+
+    <section class="card pad"><div class="chead"><span class="lbl">Same product elsewhere on Etsy<span class="n">${M.length}</span></span>${D.total?`<span class="counter">${D.total.toLocaleString()} results for “${esc(D.query)}”</span>`:''}</div>
+      <p class="hint" style="margin:-4px 0 12px">${M.length?`${same?`<b>${same}</b> other shop${same>1?'s sell':' sells'} the <b>same product</b>. `:''}Compared by photo: <b>Same product</b> = identical item or photo (a real duplicate). <b>Close match</b> = same kind of item in a similar style (competition, not a copy).`
+        :D.query?'✓ No other shop on Etsy seems to sell this same item (photos compared with the closest matches).':'Etsy search was not available for this scan.'}
+        ${r.originality&&r.originality.text?`<br>Originality risk: <b>${esc(r.originality.risk)}</b> — ${esc(r.originality.text)}`:''}</p>
+      ${M.length?`<div class="scgrid">${M.map(m=>`<a class="scdup" href="${esc(m.url)}" target="_blank" rel="noopener"><div class="im" ${m.image?`style="background-image:url('${esc(m.image)}')"`:''}><span class="pvpill ${m.match==='same'?'red':'amber'}">${m.match==='same'?'same product':'close match'}</span></div>
+        <div class="bd"><b>${esc(m.title)}</b><div class="muted">${esc(m.price||'')}${m.favorites?' · ♥ '+m.favorites:''}</div><div class="muted">${esc(m.note||'')}</div></div></a>`).join('')}</div>`:''}
+      ${(D.own||[]).length?`<p class="hint" style="margin:12px 0 0">Your own shop also has ${D.own.length} listing(s) with an almost identical title: ${D.own.map(o=>`<a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.title.slice(0,60))}</a>`).join(', ')}.</p>`:''}
+      <div class="sclinks"><span class="muted" style="font-size:12.5px;align-self:center">Check outside Etsy:</span>
+        ${img?`<a class="btn ghost sm" href="https://lens.google.com/uploadbyurl?url=${encodeURIComponent(img)}" target="_blank" rel="noopener">Google Lens (photo search) ↗</a>`:''}
+        <a class="btn ghost sm" href="https://www.aliexpress.com/wholesale?SearchText=${q}" target="_blank" rel="noopener">AliExpress ↗</a>
+        <a class="btn ghost sm" href="https://www.amazon.com/s?k=${q}" target="_blank" rel="noopener">Amazon ↗</a>
+        <a class="btn ghost sm" href="https://www.etsy.com/search?q=${q}" target="_blank" rel="noopener">Etsy search ↗</a></div></section>
+
+    ${chk.length?`<section class="card pad"><div class="chead"><span class="lbl">Etsy rules checked<span class="n">${chk.length}</span></span></div>
+      <div class="scchk">${chk.map(c=>`<div class="${esc(c.status)}"><i>${{pass:'✓',warn:'!',fail:'✕'}[c.status]||'·'}</i><div><b>${esc(c.rule)}</b><span>${esc(c.note)}</span></div></div>`).join('')}</div></section>`:''}
+
+    <p class="muted" style="font-size:12px;margin:0 2px">This is an AI review against Etsy’s published policies, not legal advice. A clean result lowers your risk but can’t guarantee Etsy or a rights owner won’t act. When a brand is involved, check the trademark yourself.</p>
+  </div>`;
 }
 
 /* run boot AFTER the whole script has parsed, so every const (kwListGet, CAL_EVENTS…) is initialised */

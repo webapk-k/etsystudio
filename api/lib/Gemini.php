@@ -131,7 +131,8 @@ class Gemini
         $body = [
             'system_instruction' => ['parts' => [['text' => $system]]],
             'contents' => [
-                ['role' => 'user', 'parts' => [['text' => $userText]]],
+                // opts['parts'] = extra parts after the text, e.g. ['inline_data'=>['mime_type'=>..,'data'=>base64]] images
+                ['role' => 'user', 'parts' => array_merge([['text' => $userText]], array_values((array) ($opts['parts'] ?? [])))],
             ],
             'generationConfig' => $gen,
         ];
