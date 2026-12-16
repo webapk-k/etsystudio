@@ -454,6 +454,22 @@ function scan_polish(array $fx, array $banned): array {
     $desc = trim(preg_replace("~\n{3,}~", "\n\n", preg_replace('~[ \t]{2,}~', ' ', $scrub((string) ($fx['description'] ?? '')))));
     $mats = array_values(array_filter(array_map(fn($m) => $tidy($scrub((string) $m)), (array) ($fx['materials'] ?? []))));
 
+    // short title (< 110): top it up with researched keywords that add NEW words, never over 140 or a word 3×
+    if (mb_strlen($title) < 110) {
+        $words = fn(string $s) => preg_split('~[^\p{L}\p{N}]+~u', mb_strtolower($s), -1, PREG_SPLIT_NO_EMPTY);
+        foreach (array_merge((array) ($seo['keywords'] ?? []), $tags) as $k) {
+            $k = $tidy($scrub((string) $k));
+            if (mb_strlen($title) >= 110) { break; }
+            if ($k === '') { continue; }
+            $stem = fn($w) => mb_strlen($w) > 3 ? preg_replace('~(?<!s)s$~u', '', $w) : $w;   // figurine = figurines
+            $have = array_count_values(array_map($stem, $words($title)));
+            $sig  = array_values(array_filter($words($k), fn($w) => mb_strlen($w) > 2 && !in_array($w, $small, true)));
+            $new  = array_filter($sig, fn($w) => empty($have[$stem($w)]));
+            if (!$new || count($new) * 2 < count($sig) || array_filter($sig, fn($w) => ($have[$stem($w)] ?? 0) >= 2)) { continue; }
+            $add = implode(' ', array_map(fn($w) => in_array($w, $small, true) ? $w : mb_strtoupper(mb_substr($w, 0, 1)) . mb_substr($w, 1), preg_split('~\s+~u', $k)));
+            if (mb_strlen($title) + 2 + mb_strlen($add) <= 140) { $title .= ', ' . $add; }
+        }
+    }
     $fx['title'] = $title;
     $fx['tags'] = array_slice($tags, 0, 13);
     $fx['description'] = $desc;
