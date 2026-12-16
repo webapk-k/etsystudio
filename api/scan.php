@@ -31,6 +31,10 @@ try {
     $etsyKey  = trim((string) ($config['etsy_api_key'] ?? ''));
     $notes    = [];
 
+    if (($in['action'] ?? '') === 'audit') {   // step 2b: the "audit agent" — every tag, the description, category, each photo + alt text
+        echo json_encode(['ok' => true, 'audit' => scan_audit(scan_client($config, $provider), $in, $provider)], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        exit;
+    }
     if (($in['action'] ?? '') === 'fix') {   // step 2: the "fix agent" — runs after a scan, on its findings
         echo json_encode(['ok' => true, 'fix' => scan_fix(scan_client($config, $provider), $in, $provider)], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         exit;
@@ -49,6 +53,7 @@ try {
     }
     if ($raw) {
         $listing = scan_norm($raw);
+        $listing['category'] = scan_category_path($etsyKey, (int) ($raw['taxonomy_id'] ?? 0));
         if (($raw['state'] ?? 'active') !== 'active') { $notes[] = 'This listing is “' . $raw['state'] . '” on Etsy (not active).'; }
     } else {
         $title = ucwords(trim(str_replace(['-', '_', '+'], ' ', urldecode($lm[2] ?? ''))));
@@ -56,7 +61,7 @@ try {
             throw new RuntimeException('Couldn’t read this listing from Etsy. Paste the listing’s title, tags and description in the box below and scan again.');
         }
         $listing = ['id' => $id, 'title' => $title, 'description' => '', 'tags' => [], 'materials' => [], 'who_made' => '', 'when_made' => '',
-                    'is_supply' => false, 'production_partners' => 0, 'url' => 'https://www.etsy.com/listing/' . $id, 'images' => [],
+                    'is_supply' => false, 'production_partners' => 0, 'url' => 'https://www.etsy.com/listing/' . $id, 'images' => [], 'category' => '',
                     'price' => '', 'shop' => '', 'shop_id' => 0, 'favorites' => 0, 'views' => 0];
         if ($id !== '0') $notes[] = 'Etsy listing data was not available — scanned the link title' . ($pasted !== '' ? ' and the text you pasted.' : ' only. Paste the title, tags and description for a full scan.');
     }
@@ -370,6 +375,165 @@ SYS;
     return $fx;
 }
 
+/** Etsy category id → "Home & Living > … > Tumblers". Etsy's seller taxonomy, cached on disk for 7 days. */
+function scan_category_path(string $key, int $id): string {
+    if ($id <= 0) { return ''; }
+    $file = dirname(__DIR__) . '/data/taxonomy-paths.json';
+    $map = is_file($file) && filemtime($file) > time() - 7 * 86400 ? json_decode((string) file_get_contents($file), true) : null;
+    if (!is_array($map)) {
+        try { $tree = scan_etsy($key, '/application/seller-taxonomy/nodes'); } catch (Throwable $e) { return ''; }
+        $map = [];
+        $walk = function (array $nodes, string $path) use (&$walk, &$map) {
+            foreach ($nodes as $n) {
+                $p = $path === '' ? (string) $n['name'] : $path . ' > ' . $n['name'];
+                $map[(string) $n['id']] = $p;
+                if (!empty($n['children'])) { $walk($n['children'], $p); }
+            }
+        };
+        $walk((array) ($tree['results'] ?? []), '');
+        if ($map) { @file_put_contents($file, json_encode($map, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)); }
+    }
+    return (string) ($map[(string) $id] ?? '');
+}
+
+/** The audit agent: judges every tag, the title, description, category and each photo (+ its alt text). */
+function scan_audit(object $client, array $in, string $provider): array {
+    $L = (array) ($in['listing'] ?? []);
+    if (trim((string) ($L['title'] ?? '')) === '') { throw new RuntimeException('Scan a listing first.'); }
+    $str  = fn($v, $n = 300) => mb_substr(trim((string) $v), 0, $n);
+    $imgs = array_slice(array_values(array_filter((array) ($L['images'] ?? []), 'is_array')), 0, 10);
+    $dl   = scan_download(array_column($imgs, 'large'));
+    // terms the policy scan flagged — the audit must never call these "good" or suggest them
+    $banned = array_values(array_unique(array_filter(array_map(fn($t) => trim((string) $t), (array) ($in['banned'] ?? [])),
+                  fn($t) => $t !== '' && mb_strlen($t) <= 60 && str_word_count($t) <= 5 && !preg_match('~^https?://~i', $t))));
+    $parts = []; $photoInfo = [];
+    foreach ($imgs as $i => $im) {
+        $w = (int) ($im['w'] ?? 0); $h = (int) ($im['h'] ?? 0);
+        $photoInfo[] = ['photo' => $i + 1, 'size_px' => $w && $h ? "{$w}x{$h}" : 'unknown', 'alt_text' => $str($im['alt'] ?? '', 250) ?: '(empty)',
+                        'attached' => !empty($dl[$im['large'] ?? ''])];
+        if (!empty($dl[$im['large'] ?? ''])) { $parts[] = ['text' => 'PHOTO ' . ($i + 1) . ':']; $parts[] = $dl[$im['large']]; }
+    }
+    $data = [
+        'title' => $str($L['title'] ?? '', 200), 'tags' => array_slice(array_map($str, (array) ($L['tags'] ?? [])), 0, 13),
+        'materials' => array_slice(array_map($str, (array) ($L['materials'] ?? [])), 0, 13),
+        'category' => $str($L['category'] ?? '', 200) ?: 'unknown', 'price' => $str($L['price'] ?? '', 30),
+        'description' => $str($L['description'] ?? '', 4000), 'photos' => $photoInfo,
+        'has_video' => (bool) ($L['settings']['has_video'] ?? false),
+    ];
+
+    $system = <<<'SYS'
+You are a meticulous Etsy listing auditor (SEO + listing quality + Etsy's photo guidelines). Audit EVERY part of
+one listing and give a concrete fix for every problem. Ground truth you know:
+- Title: max 140 chars; the main buyer search phrase in the first ~40 chars; readable, not a keyword pile; no word
+  repeated 3+ times; no ALL CAPS; no brands.
+- Tags: 13 allowed, each max 20 chars. Good tags are multi-word phrases real buyers type, relevant to THIS item,
+  not repeating each other, covering: item type, material, style, occasion, recipient, use. Weak = single generic
+  word, too broad, duplicate meaning, or wasted. Wrong = not about this item / misleading. Risky = brand, character,
+  celebrity, or other policy risk.
+- Description: the first 160 chars show in search/Google — say what it is and who it's for. Must cover size/
+  dimensions, materials, how personalisation works (if any), care, processing/shipping; scannable sections; no
+  off-Etsy links or contact; no medical claims; must match the photos and title.
+- Category: the most specific correct Etsy category for this item. Say "wrong" only if it really doesn't fit;
+  "better" when a more specific / more accurate node exists. Suggest the full path ("A > B > C").
+- Photos (Etsy guidance): first photo = clear, well-lit, item fills the frame, works as a 4:3 search thumbnail;
+  shortest side ideally 2000px+ (under 1000px looks soft when zoomed); 5-10 photos covering: main shot, detail/
+  close-up, scale (in hand / in use), lifestyle, variations/colours, personalisation example, packaging; no
+  watermarks, collages that shrink badly, text-heavy graphics, stock/supplier mockups passed off as the real item,
+  or other brands' logos. Judge each attached photo by actually looking at it.
+- Alt text (accessibility + SEO, max 250 chars): describe what is literally visible in THAT photo in plain words,
+  include the item type naturally, no keyword stuffing, no "image of". Empty alt text = missing. Write a ready
+  alt text for EVERY photo.
+Status words: "good" = fine as is, "improve" = works but should be better, "wrong" = incorrect / harmful.
+Be specific to this listing — no generic advice. Quote the exact problem words.
+SYS;
+
+    $user = "LISTING:\n" . json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT)
+          . "\n\n" . (count($parts) / 2) . " photos are attached in order (PHOTO n). For photos with attached=false you have NOT seen the image: "
+          . 'set status "improve", issues ["Not checked"], and alt_text "" — never guess what they show.'
+          . ' A photo whose shortest side is under 2000px is at best "improve"; under 1000px is "wrong".'
+          . ($banned ? "\n\nTHE POLICY SCAN FLAGGED THESE AS TRADEMARK / POLICY RISKS: " . implode(' | ', $banned)
+                     . '. Any tag containing them is "risky", the title must not keep them, and never use them in any suggestion or alt text.' : '')
+          . "\n\nReturn ONLY this JSON:\n"
+          . '{"score":0-100 (overall listing quality),"summary":string (2 sentences),'
+          . '"title":{"status":"good|improve|wrong","issues":[string],"suggestion":string (a better title, max 140 chars)},'
+          . '"tags":[{"tag":string (exactly as given),"status":"good|weak|wrong|risky","reason":string,"replace_with":string (better tag max 20 chars, or "" if good)}],'
+          . '"new_tags":[string (extra tags to fill empty slots, max 20 chars each)],'
+          . '"description":{"status":"good|improve|wrong","issues":[string],"missing":[string (info buyers need that is not there)],"first_line":string (suggested first 160 chars)},'
+          . '"category":{"current":string,"status":"good|better|wrong","suggested":string (full path),"reason":string},'
+          . '"materials":{"status":"good|improve|wrong","suggestion":string},'
+          . '"photos":[{"photo":int,"status":"good|improve|wrong","issues":[string],"fix":string,"alt_status":"good|missing|improve|wrong","alt_text":string (ready alt text, max 250 chars)}],'
+          . '"photo_set":{"missing_shots":[string],"first_photo":string (verdict on the main photo as a search thumbnail),"video":string}}'
+          . "\n- tags: one entry for EVERY tag given, same order. photos: one entry for EVERY photo in the list.";
+    if ($provider !== 'anthropic') { $user .= "\n\nReturn ONLY the raw JSON, no code fences."; }
+
+    $s = fn() => ['type' => 'string'];
+    $a = fn($items) => ['type' => 'array', 'items' => $items];
+    $o = fn(array $p) => ['type' => 'object', 'additionalProperties' => false, 'required' => array_keys($p), 'properties' => $p];
+    $e = fn(array $v) => ['type' => 'string', 'enum' => $v];
+    $schema = $o([
+        'score' => ['type' => 'integer'], 'summary' => $s(),
+        'title' => $o(['status' => $e(['good', 'improve', 'wrong']), 'issues' => $a($s()), 'suggestion' => $s()]),
+        'tags' => $a($o(['tag' => $s(), 'status' => $e(['good', 'weak', 'wrong', 'risky']), 'reason' => $s(), 'replace_with' => $s()])),
+        'new_tags' => $a($s()),
+        'description' => $o(['status' => $e(['good', 'improve', 'wrong']), 'issues' => $a($s()), 'missing' => $a($s()), 'first_line' => $s()]),
+        'category' => $o(['current' => $s(), 'status' => $e(['good', 'better', 'wrong']), 'suggested' => $s(), 'reason' => $s()]),
+        'materials' => $o(['status' => $e(['good', 'improve', 'wrong']), 'suggestion' => $s()]),
+        'photos' => $a($o(['photo' => ['type' => 'integer'], 'status' => $e(['good', 'improve', 'wrong']), 'issues' => $a($s()), 'fix' => $s(),
+                           'alt_status' => $e(['good', 'missing', 'improve', 'wrong']), 'alt_text' => $s()])),
+        'photo_set' => $o(['missing_shots' => $a($s()), 'first_photo' => $s(), 'video' => $s()]),
+    ]);
+    $au = json_decode($client->message($system, $user, ['max_tokens' => 9000, 'json_schema' => $schema, 'parts' => $parts]), true);
+    if (!is_array($au) || !isset($au['tags'])) { throw new RuntimeException('The audit agent returned an unexpected format. Please try again.'); }
+
+    // ---- enforce: flagged terms never pass, Etsy's limits hold, unseen photos aren't guessed ----
+    $cut  = fn($t, $n) => mb_strlen($t) > $n ? rtrim(mb_substr($t, 0, $n)) : $t;
+    $re   = fn($t) => '~(?<![\p{L}\p{N}])' . preg_quote($t, '~') . '(?![\p{L}\p{N}])~iu';
+    $hits = fn(string $s) => array_values(array_filter($banned, fn($t) => preg_match($re($t), $s)));
+    $scrub = function (string $s) use ($banned, $re): string {
+        foreach ($banned as $t) { $s = preg_replace($re($t), '', $s); }
+        return trim(preg_replace(['~\s{2,}~', '~\s+([,.])~', '~^[\s,]+|[\s,]+$~'], [' ', '$1', ''], $s));
+    };
+    foreach ($au['tags'] as &$t) {
+        $h = $hits((string) ($t['tag'] ?? ''));
+        if ($h) { $t['status'] = 'risky'; $t['reason'] = 'Uses “' . implode('”, “', $h) . '”, which the scan flagged as a trademark / policy risk. Replace it.'; }
+        $r = (string) ($t['replace_with'] ?? '');
+        $t['replace_with'] = ($r !== '' && !$hits($r) && mb_strlen($r) <= 20) ? mb_strtolower($r) : '';
+    }
+    unset($t);
+    $au['new_tags'] = array_values(array_filter(array_map(fn($t) => mb_strtolower(trim((string) $t)), (array) ($au['new_tags'] ?? [])),
+                          fn($t) => $t !== '' && mb_strlen($t) <= 20 && !$hits($t)));
+    if (!empty($au['title']['suggestion'])) { $au['title']['suggestion'] = $cut($scrub((string) $au['title']['suggestion']), 140); }
+    if ($h = $hits((string) ($L['title'] ?? ''))) {
+        $au['title']['status'] = 'wrong';
+        array_unshift($au['title']['issues'], 'Contains “' . implode('”, “', $h) . '”, flagged as a trademark / policy risk.');
+    }
+    if (!empty($au['description']['first_line'])) { $au['description']['first_line'] = $scrub((string) $au['description']['first_line']); }
+    $byN = [];
+    foreach ((array) ($au['photos'] ?? []) as $p) { $byN[(int) ($p['photo'] ?? 0)] = $p; }
+    $photos = [];
+    foreach ($imgs as $i => $im) {   // exactly one entry per real photo, in order
+        $p = $byN[$i + 1] ?? ['status' => 'improve', 'issues' => [], 'fix' => '', 'alt_status' => 'missing', 'alt_text' => ''];
+        $seen = !empty($dl[$im['large'] ?? '']);
+        $w = (int) ($im['w'] ?? 0); $h = (int) ($im['h'] ?? 0); $short = $w && $h ? min($w, $h) : 0;
+        $p['photo'] = $i + 1;
+        $p['seen'] = $seen;
+        $p['alt_text'] = $seen ? $cut($scrub((string) ($p['alt_text'] ?? '')), 250) : '';
+        $p['current_alt'] = (string) ($im['alt'] ?? '');
+        if ($p['current_alt'] === '') { $p['alt_status'] = 'missing'; }
+        if (!$seen) { $p['status'] = 'improve'; $p['issues'] = ['Not checked: the photo could not be loaded']; $p['fix'] = ''; }
+        if ($short && $short < 2000) {
+            $p['issues'][] = "Only {$w}×{$h}px — Etsy recommends at least 2000px on the shortest side" . ($short < 1000 ? ' (this will look blurry when zoomed)' : '');
+            if ($p['status'] === 'good') { $p['status'] = 'improve'; }
+            if ($short < 1000) { $p['status'] = 'wrong'; }
+        }
+        if ($seen && preg_match('~\b(brand|logo|trademark|watermark)~i', implode(' ', (array) $p['issues']))) { $p['status'] = 'wrong'; }   // IP in the photo itself
+        $photos[] = $p;
+    }
+    $au['photos'] = $photos;
+    $au['banned'] = $banned;
+    return $au;
+}
+
 function scan_client(array $config, string $provider): object {
     if ($provider === 'gemini') {
         $key = trim($config['gemini_api_key'] ?? '');
@@ -407,8 +571,9 @@ function scan_schema(): array {
 /** Etsy API listing → scanner shape. */
 function scan_norm(array $l): array {
     $imgs = [];
-    foreach (array_slice((array) ($l['images'] ?? []), 0, 6) as $im) {
-        $imgs[] = ['thumb' => (string) ($im['url_170x135'] ?? ''), 'large' => (string) ($im['url_570xN'] ?? $im['url_fullxfull'] ?? '')];
+    foreach (array_slice((array) ($l['images'] ?? []), 0, 10) as $im) {
+        $imgs[] = ['thumb' => (string) ($im['url_170x135'] ?? ''), 'large' => (string) ($im['url_570xN'] ?? $im['url_fullxfull'] ?? ''),
+                   'w' => (int) ($im['full_width'] ?? 0), 'h' => (int) ($im['full_height'] ?? 0), 'alt' => trim((string) ($im['alt_text'] ?? ''))];
     }
     return [
         'id'                  => (string) ($l['listing_id'] ?? ''),

@@ -443,6 +443,39 @@ td.sku{font-family:var(--mono);font-size:12.5px;color:var(--muted)}
 .scverify.ok{background:var(--ok-bg);color:var(--ok-ink)}.scverify.bad{background:var(--warn-bg);color:var(--warn-ink)}
 .scgrid2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
 @media (max-width:640px){.scform,.scgrid2{grid-template-columns:1fr}}
+.scquick{list-style:none;margin:4px 0 0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:6px 14px}
+.scquick li{display:flex;gap:8px;align-items:flex-start;font-size:13px;line-height:1.45}
+.scquick i{font-style:normal;flex:0 0 auto;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:10.5px;font-weight:800;margin-top:1px}
+.scquick .ok i{background:var(--ok)}.scquick .warn i{background:var(--warn)}.scquick .bad i{background:var(--err)}
+.scaudsum{display:flex;gap:16px;align-items:center;margin:18px 0 6px;padding-top:16px;border-top:1px solid var(--border)}
+.scaudsum p{margin:0;font-size:14px;line-height:1.55}
+.scaudsum .scgauge{width:74px;height:74px}.scaudsum .scgauge b{font-size:20px}
+.scpart{border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin-top:10px}
+.scpart>.h{display:flex;align-items:center;gap:10px;margin-bottom:6px}.scpart>.h b{flex:1;font-size:14px}
+.scpart .tips{margin:4px 0 0}
+.scsug{margin-top:10px;background:var(--ok-bg);border-radius:10px;padding:9px 12px;display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center}
+.scsug span{grid-column:1/-1;font-size:11px;font-weight:750;letter-spacing:.04em;text-transform:uppercase;color:var(--ok-ink)}
+.scsug div{font-size:13.5px;line-height:1.5;color:var(--text)}
+.sctable{overflow-x:auto;margin-top:4px}
+.sctable table{width:100%;border-collapse:collapse;font-size:12.5px}
+.sctable th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);padding:6px 8px;border-bottom:1px solid var(--border)}
+.sctable td{padding:7px 8px;border-bottom:1px solid var(--border);vertical-align:top;line-height:1.4}
+.sctable tr.red td{background:color-mix(in srgb,var(--err-bg) 70%,transparent)}
+.sctable td:nth-child(2){white-space:nowrap}
+.scphotos{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;margin-top:6px}
+.scph{border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--surface)}
+.scph.red{border-color:var(--err)}
+.scph .im{aspect-ratio:4/3;background:var(--surface-2) center/cover no-repeat;position:relative}
+.scph .im .pvpill{position:absolute;top:8px;right:8px}
+.scph .im .n{position:absolute;top:8px;left:8px;background:rgba(0,0,0,.6);color:#fff;font-size:11px;font-weight:750;border-radius:99px;padding:2px 8px}
+.scph .bd{padding:9px 11px;font-size:12.5px;line-height:1.45}
+.scph .bd .tips{margin:0;padding-left:16px}.scph .bd .tips li{margin:2px 0}
+.scph .fx{margin-top:4px;color:var(--muted)}
+.scph .alt{margin-top:8px;padding-top:8px;border-top:1px dashed var(--border)}
+.scph .alt>span{display:flex;align-items:center;gap:6px;font-weight:700;font-size:12px;margin-bottom:4px}
+.scph .alt .old{color:var(--muted);font-size:12px;text-decoration:line-through}
+.scph .alt .nw{background:var(--ok-bg);border-radius:8px;padding:6px 8px;margin:4px 0 6px}
+@media (max-width:640px){.scquick{grid-template-columns:1fr}}
 @media (max-width:640px){.scverd{flex-direction:column;align-items:flex-start;padding:18px}.scchk{grid-template-columns:1fr}.scgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 /* ---- profit / fee calculator ---- */
@@ -2284,7 +2317,96 @@ function scDraw(r){
 
     <p class="muted" style="font-size:12px;margin:0 2px">This is an AI review against Etsy’s published policies, not legal advice. A clean result lowers your risk but can’t guarantee Etsy or a rights owner won’t act. When a brand is involved, check the trademark yourself.</p>
   </div>`;
+  const banned=[...ip.map(x=>x.term),...issues.filter(x=>/intellectual|trademark|copyright/i.test(x.policy||'')).map(x=>x.match)].filter(Boolean);
+  const fs=$('#scfix');if(fs)fs.insertAdjacentHTML('afterend',`<section class="card pad" id="scaudit">${scInstant(L)}<div id="scaudit-ai"><div class="sugt" style="margin-top:16px">Deep audit</div><p class="hint" style="margin:0 0 8px">The audit agent is checking every tag, the description, category and each photo…</p><div class="skel" style="width:70%"></div><div class="skel" style="width:85%"></div></div></section>`);
   scFix(L,{verdict,ip,issues,photo_findings:r.photo_findings,same,close:M.length-same},scRun);
+  scAudit(L,banned,scRun);
+}
+/* full listing audit — instant checks right away, then the audit agent fills in the details */
+const SC_ST={good:['clean','Good'],improve:['amber','Improve'],weak:['amber','Weak'],better:['amber','Better exists'],wrong:['red','Wrong'],risky:['red','Risky'],missing:['red','Missing']};
+const scPill=s=>{const t=SC_ST[s]||['amber',s||'?'];return `<span class="pvpill ${t[0]}">${esc(t[1])}</span>`;};
+function scInstant(L){
+  const tags=L.tags||[],imgs=L.images||[],t=L.title||'',d=L.description||'',out=[];
+  const add=(s,txt)=>out.push(`<li class="${s}"><i>${s==='ok'?'✓':s==='warn'?'!':'✕'}</i>${txt}</li>`);
+  add(t.length<=140?(t.length<60?'warn':'ok'):'bad',`Title is <b>${t.length}/140</b> characters${t.length<60?' — short, room for more buyer keywords':''}.`);
+  const cnt={};(t.toLowerCase().match(/[a-z]{3,}/g)||[]).forEach(w=>cnt[w]=(cnt[w]||0)+1);const rep=Object.keys(cnt).filter(w=>cnt[w]>=3&&!['and','for','the','with'].includes(w));
+  if(rep.length)add('warn',`Title repeats <b>${esc(rep.join(', '))}</b> 3+ times (looks like keyword stuffing).`);
+  add(tags.length===13?'ok':'bad',`<b>${tags.length}/13</b> tags used${tags.length<13?` — ${13-tags.length} free slot${13-tags.length>1?'s':''} wasted`:''}.`);
+  const long=tags.filter(x=>x.length>20),single=tags.filter(x=>!x.trim().includes(' ')),lc=tags.map(x=>x.toLowerCase().trim()),dup=lc.filter((x,i)=>lc.indexOf(x)!==i);
+  if(long.length)add('bad',`Tags over 20 characters: ${long.map(esc).join(', ')}.`);
+  if(single.length)add('warn',`Single-word tags (too broad): <b>${single.map(esc).join(', ')}</b>.`);
+  if(dup.length)add('bad',`Duplicate tags: ${dup.map(esc).join(', ')}.`);
+  const inTitle=lc.filter(x=>x.length>4&&t.toLowerCase().includes(x));
+  if(inTitle.length>=5)add('warn',`${inTitle.length} tags just repeat title phrases — use some slots for new searches.`);
+  add(d.length>=300?'ok':'warn',`Description is <b>${d.length.toLocaleString()}</b> characters${d.length<300?' — too short to answer buyers’ questions':''}.`);
+  if(/\b(?:https?:\/\/|www\.)(?![a-z0-9.-]*etsy\.com)\S+/i.test(d))add('bad','Description has a link to a site outside Etsy.');
+  add(L.category?'ok':'warn',L.category?`Category: <b>${esc(L.category)}</b>`:'Category could not be read.');
+  if(imgs.length){
+    add(imgs.length>=5?'ok':'bad',`<b>${imgs.length}</b> photo${imgs.length>1?'s':''}${imgs.length>=10?'+':''}${imgs.length<5?' — Etsy buyers expect at least 5':''}.`);
+    const low=imgs.filter(i=>i.w&&i.h&&Math.min(i.w,i.h)<2000);
+    if(low.length)add(low.some(i=>Math.min(i.w,i.h)<1000)?'bad':'warn',`${low.length} photo${low.length>1?'s are':' is'} under 2000px (e.g. ${low[0].w}×${low[0].h}) — Etsy recommends 2000px+ on the shortest side.`);
+    const f=imgs[0];if(f&&f.w&&f.h){const r=f.w/f.h;if(Math.abs(r-4/3)>.12)add('warn',`First photo is ${f.w}×${f.h} (${r.toFixed(2)}:1). Search thumbnails are 4:3, so edges get cropped — keep the item centred.`);}
+    const noAlt=imgs.filter(i=>!i.alt).length;add(noAlt?'bad':'ok',noAlt?`<b>${noAlt}/${imgs.length}</b> photos have <b>no alt text</b> (hurts accessibility &amp; Google search).`:'Every photo has alt text.');
+  }
+  if(L.settings&&!L.settings.has_video)add('warn','No video — listings with a short video get more attention.');
+  return `<div class="chead"><span class="lbl">🔍 Full listing audit</span><span class="counter">Instant checks</span></div><ul class="scquick">${out.join('')}</ul>`;
+}
+async function scAudit(L,banned,run){
+  let a;
+  try{
+    const r=await fetch('api/scan.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'audit',token:getToken(),listing:L,banned})}).then(r=>r.json());
+    if(r.error)throw new Error(r.error);a=r.audit;
+  }catch(e){
+    if(run!==scRun)return;const s=$('#scaudit-ai');
+    if(s){s.innerHTML=`<div class="pvnote" style="color:var(--warn-ink);margin-top:12px">⚠ The deep audit couldn’t finish (${esc(e.message||'error')}). <button class="btn ghost sm" id="scaure">Try again</button></div>`;
+      $('#scaure').onclick=()=>{s.innerHTML='<div class="skel" style="width:70%;margin-top:14px"></div>';scAudit(L,banned,run);};}
+    return;
+  }
+  if(run!==scRun)return;
+  scAuditDraw(L,a);
+}
+function scAuditDraw(L,a){
+  const s=$('#scaudit-ai');if(!s)return;
+  const cpb=(v,l)=>`<button class="btn ghost sm" data-cpv="${esc(v)}">${l||'Copy'}</button>`;
+  const T=a.title||{},D=a.description||{},C=a.category||{},Mt=a.materials||{},PS=a.photo_set||{};
+  const tags=a.tags||[],bad=tags.filter(t=>t.status!=='good').length,imgs=L.images||[];
+  const fixedTags=tags.map(t=>t.status==='good'?t.tag:(t.replace_with||'')).filter(Boolean).concat(a.new_tags||[]);
+  const tagSet=[...new Set(fixedTags.map(x=>x.toLowerCase()))].slice(0,13);
+  const ul=arr=>(arr||[]).length?`<ul class="tips">${arr.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:'';
+  s.innerHTML=`<div class="scaudsum"><div class="scgauge" style="--v:${a.score||0};--c:${(a.score||0)>=75?'var(--ok)':(a.score||0)>=50?'var(--warn)':'var(--err)'}"><div><b>${a.score||0}</b><small>QUALITY</small></div></div><p>${esc(a.summary||'')}</p></div>
+
+    <div class="scpart"><div class="h"><b>Title</b>${scPill(T.status)}</div>${ul(T.issues)}
+      ${T.suggestion&&T.suggestion!==L.title?`<div class="scsug"><span>Suggested (${T.suggestion.length}/140)</span><div>${esc(T.suggestion)}</div>${cpb(T.suggestion)}</div>`:''}</div>
+
+    <div class="scpart"><div class="h"><b>Tags</b>${bad?`<span class="pvpill amber">${bad} to change</span>`:scPill('good')}</div>
+      <div class="sctable"><table><thead><tr><th>Your tag</th><th>Status</th><th>Why</th><th>Use instead</th></tr></thead><tbody>
+      ${tags.map(t=>`<tr class="${(SC_ST[t.status]||['amber'])[0]}"><td><b>${esc(t.tag)}</b> <small class="muted">${t.tag.length}</small></td><td>${scPill(t.status)}</td><td>${esc(t.reason)}</td><td>${t.status==='good'?'<span class="muted">keep</span>':t.replace_with?`<b>${esc(t.replace_with)}</b>`:'<span class="muted">remove</span>'}</td></tr>`).join('')}
+      ${(a.new_tags||[]).map(t=>`<tr class="clean"><td><span class="muted">(empty slot)</span></td><td><span class="pvpill clean">Add</span></td><td>New search phrase to fill a free slot.</td><td><b>${esc(t)}</b></td></tr>`).join('')}
+      </tbody></table></div>
+      ${tagSet.length?`<div class="scsug"><span>Improved tag set (${tagSet.length}/13)</span><div>${esc(tagSet.join(', '))}</div>${cpb(tagSet.join(', '),'Copy tags')}</div>`:''}</div>
+
+    <div class="scpart"><div class="h"><b>Description</b>${scPill(D.status)}</div>${ul(D.issues)}
+      ${(D.missing||[]).length?`<div class="muted" style="font-size:12.5px;margin-top:6px"><b>Missing info buyers need:</b> ${D.missing.map(esc).join(' · ')}</div>`:''}
+      ${D.first_line?`<div class="scsug"><span>Suggested opening (shows in search &amp; Google)</span><div>${esc(D.first_line)}</div>${cpb(D.first_line)}</div>`:''}</div>
+
+    <div class="scpart"><div class="h"><b>Category</b>${scPill(C.status)}</div>
+      <div style="font-size:13px">${esc(C.current||L.category||'—')}</div>
+      ${C.status!=='good'&&C.suggested?`<div class="scsug"><span>Better category</span><div>${esc(C.suggested)}</div></div>`:''}
+      <div class="muted" style="font-size:12.5px;margin-top:4px">${esc(C.reason||'')}</div></div>
+
+    ${Mt.status?`<div class="scpart"><div class="h"><b>Materials</b>${scPill(Mt.status)}</div><div style="font-size:13px">${esc(Mt.suggestion||'')}</div></div>`:''}
+
+    <div class="scpart"><div class="h"><b>Photos &amp; alt text</b><span class="counter">${imgs.length} photos</span></div>
+      <div class="scphotos">${(a.photos||[]).map(p=>{const im=imgs[p.photo-1]||{};return `<div class="scph ${(SC_ST[p.status]||['amber'])[0]}">
+        <div class="im" style="background-image:url('${esc(im.large||im.thumb||'')}')"><span class="n">${p.photo}</span>${scPill(p.status)}</div>
+        <div class="bd">${ul(p.issues)}${p.fix?`<div class="fx">✎ ${esc(p.fix)}</div>`:''}
+          <div class="alt"><span>Alt text ${scPill(p.alt_status)}</span>${p.current_alt?`<div class="old">${esc(p.current_alt)}</div>`:'<div class="old">(empty)</div>'}
+          ${p.alt_text?`<div class="nw">${esc(p.alt_text)}</div>${cpb(p.alt_text,'Copy alt text')}`:''}</div></div></div>`;}).join('')}</div>
+      ${(PS.missing_shots||[]).length?`<div class="scsug"><span>Photos to add</span><div>${PS.missing_shots.map(esc).join(' · ')}</div></div>`:''}
+      ${PS.first_photo?`<div class="muted" style="font-size:12.5px;margin-top:8px"><b>Main photo:</b> ${esc(PS.first_photo)}</div>`:''}
+      ${PS.video?`<div class="muted" style="font-size:12.5px;margin-top:4px"><b>Video:</b> ${esc(PS.video)}</div>`:''}
+      <div class="muted" style="font-size:12px;margin-top:8px">Add alt text in Etsy: Shop Manager → Listings → Edit → hover a photo → <b>Add alt text</b>.</div></div>`;
+  s.querySelectorAll('[data-cpv]').forEach(b=>b.onclick=async()=>{const ok=await copyText(b.dataset.cpv);const o=b.textContent;b.textContent=ok?'Copied ✓':'Copy failed';setTimeout(()=>b.textContent=o,1400);});
 }
 /* step 2 — the fix agent: safe rewrite + action plan + "fill these in" form checklist */
 async function scFix(L,findings,run){
