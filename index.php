@@ -425,6 +425,24 @@ td.sku{font-family:var(--mono);font-size:12.5px;color:var(--muted)}
 .scsteps li.on{color:var(--text);font-weight:650}.scsteps li.on i{border-color:var(--accent);border-top-color:transparent;animation:spin .8s linear infinite}
 .scsteps li.done{color:var(--ok-ink)}.scsteps li.done i{border-color:var(--ok);background:var(--ok)}
 @keyframes spin{to{transform:rotate(360deg)}}
+.scfix{border:1.5px solid var(--accent-line)}
+.scplan{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.scplan li,.scform>div{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:10px;background:var(--surface-2);font-size:13.5px;line-height:1.45}
+.scplan li .pvpill,.scform .pvpill{min-width:58px;text-align:center;margin-top:1px}
+.scplan b,.scform b{display:block;font-weight:650}
+.scplan span:not(.pvpill),.scform span:not(.pvpill){display:block;color:var(--muted);font-size:12.5px}
+.scform span.to{color:var(--text);font-weight:600;font-size:13px;margin:2px 0}
+.scform{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.scfld{border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin-top:10px}
+.scfld .h{display:flex;align-items:center;gap:10px;margin-bottom:8px}.scfld .h b{flex:1;font-size:13px}
+.scfld .old{font-size:12.5px;color:var(--muted);text-decoration:line-through;margin-bottom:4px}
+.scfld .new{font-size:14px;line-height:1.55;color:var(--text)}
+.scfld .new.desc{white-space:pre-wrap;max-height:320px;overflow:auto;font-size:13px;background:var(--surface-2);border-radius:10px;padding:10px 12px}
+.scfld .chip small{margin-left:2px;font-size:10.5px}
+.scverify{margin-top:12px;padding:10px 12px;border-radius:10px;font-size:13px;font-weight:600}
+.scverify.ok{background:var(--ok-bg);color:var(--ok-ink)}.scverify.bad{background:var(--warn-bg);color:var(--warn-ink)}
+.scgrid2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+@media (max-width:640px){.scform,.scgrid2{grid-template-columns:1fr}}
 @media (max-width:640px){.scverd{flex-direction:column;align-items:flex-start;padding:18px}.scchk{grid-template-columns:1fr}.scgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 /* ---- profit / fee calculator ---- */
@@ -2230,6 +2248,9 @@ function scDraw(r){
       <div><div class="big">${V[0]}</div><p>${esc(r.summary||V[1])}</p></div>
     </div>
     ${(r.notes||[]).length?`<div class="banner caution"><div class="pvnote">ⓘ ${r.notes.map(esc).join('<br>')}</div></div>`:''}
+    <section class="card pad scfix" id="scfix"><div class="chead"><span class="lbl">🛠 How to make it safe &amp; better</span><span class="counter">Fix agent working…</span></div>
+      <p class="hint" style="margin:-4px 0 10px">Writing your safe title, tags &amp; description, and checking which Etsy form fields you still need to fill in…</p>
+      <div class="skel" style="width:60%"></div><div class="skel" style="width:85%"></div><div class="skel" style="width:70%"></div></section>
     <section class="card pad"><div class="sclist">
       <div class="pvimg" ${img?`style="background-image:url('${esc(img)}')"`:''}></div>
       <div style="min-width:0"><div class="pvtitle">${L.url?`<a href="${esc(L.url)}" target="_blank" rel="noopener">${esc(L.title)}</a>`:`<span class="t">${esc(L.title)}</span>`}</div>
@@ -2263,6 +2284,70 @@ function scDraw(r){
 
     <p class="muted" style="font-size:12px;margin:0 2px">This is an AI review against Etsy’s published policies, not legal advice. A clean result lowers your risk but can’t guarantee Etsy or a rights owner won’t act. When a brand is involved, check the trademark yourself.</p>
   </div>`;
+  scFix(L,{verdict,ip,issues,photo_findings:r.photo_findings,same,close:M.length-same},scRun);
+}
+/* step 2 — the fix agent: safe rewrite + action plan + "fill these in" form checklist */
+async function scFix(L,findings,run){
+  let f;
+  try{
+    const r=await fetch('api/scan.php',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({action:'fix',token:getToken(),listing:L,findings})}).then(r=>r.json());
+    if(r.error)throw new Error(r.error);
+    f=r.fix;
+  }catch(e){
+    if(run!==scRun)return;
+    const s=$('#scfix');if(s)s.innerHTML=`<div class="chead"><span class="lbl">🛠 How to make it safe &amp; better</span></div><div class="pvnote" style="color:var(--warn-ink)">⚠ The fix agent couldn’t finish (${esc(e.message||'error')}). <button class="btn ghost sm" id="scfixre">Try again</button></div>`;
+    const b=$('#scfixre');if(b)b.onclick=()=>{s.innerHTML='<div class="skel" style="width:60%"></div><div class="skel" style="width:80%"></div>';scFix(L,findings,run);};
+    return;
+  }
+  if(run!==scRun)return;
+  scFixDraw(L,f);
+}
+function scFixDraw(L,f){
+  const s=$('#scfix');if(!s)return;
+  // re-check the fixed version with the same instant rules the scanner uses
+  const fixed={title:f.title,tags:f.tags||[],materials:f.materials||[],description:f.description||''};
+  const left=pvRules(fixed),v=f.verify||{};
+  const lcAll=(fixed.title+' '+fixed.tags.join(' ')+' '+fixed.description).toLowerCase();
+  const stillThere=(v.checked||[]).filter(t=>lcAll.includes(String(t).toLowerCase()));
+  const clean=!left.length&&!stillThere.length;
+  const D={keep:['ok','✅ Keep it — only polish needed'],keep_after_fix:['caution','🛠 Keep it after these fixes'],remove:['likely_violation','⛔ Remove this listing — rewording can’t make it safe']}[f.decision]||['caution','🛠 Fix before keeping'];
+  const P={must:['red','Must'],should:['amber','Should'],nice:['clean','Nice']};
+  const ST={missing:['red','Missing'],wrong:['red','Fix'],check:['amber','Check'],ok:['clean','OK']};
+  const fill=(f.fill_in||[]).slice().sort((a,b)=>['missing','wrong','check','ok'].indexOf(a.status)-['missing','wrong','check','ok'].indexOf(b.status));
+  const need=fill.filter(x=>x.status==='missing'||x.status==='wrong').length;
+  const cp=(id,label)=>`<button class="btn ghost sm" data-cp="${id}">${label||'Copy'}</button>`;
+  s.innerHTML=`<div class="chead"><span class="lbl">🛠 How to make it safe &amp; better</span>${clean?'<span class="counter" style="color:var(--ok-ink)">✓ Re-checked: fixed version passes</span>':''}</div>
+    <div class="banner ${D[0]}" style="margin-bottom:14px"><div><div class="bh">${D[1]}</div><div style="font-size:13.5px">${esc(f.decision_reason||f.headline||'')}</div>
+      ${f.sell_instead?`<div style="font-size:13.5px;margin-top:6px"><b>Sell instead:</b> ${esc(f.sell_instead)}</div>`:''}</div></div>
+
+    <div class="sugt">Action plan</div>
+    <ol class="scplan">${(f.steps||[]).map(x=>`<li><span class="pvpill ${(P[x.priority]||P.should)[0]}">${(P[x.priority]||P.should)[1]}</span><div><b>${esc(x.action)}</b><span>${esc(x.why)}</span></div></li>`).join('')}</ol>
+
+    ${f.decision!=='remove'?`<div class="sugt" style="margin-top:18px">Your safe version — copy &amp; paste into Etsy</div>
+    <div class="scfld"><div class="h"><b>Title</b><span class="counter">${esc(f.title.length)}/140</span>${cp('t')}</div>
+      ${L.title&&L.title!==f.title?`<div class="old">${esc(L.title)}</div>`:''}<div class="new" id="scf-t">${esc(f.title)}</div></div>
+    <div class="scfld"><div class="h"><b>Tags</b><span class="counter">${(f.tags||[]).length}/13</span>${cp('g','Copy all')}</div>
+      <div class="chips" id="scf-g" data-v="${esc((f.tags||[]).join(', '))}">${(f.tags||[]).map(t=>`<span class="chip static">${esc(t)}<small class="muted">${t.length}</small></span>`).join('')}</div></div>
+    ${(f.materials||[]).length?`<div class="scfld"><div class="h"><b>Materials</b>${cp('m')}</div><div class="new" id="scf-m">${esc(f.materials.join(', '))}</div></div>`:''}
+    <div class="scfld"><div class="h"><b>Description</b>${cp('d')}</div><div class="new desc" id="scf-d">${esc(f.description)}</div>
+      ${(f.changes||[]).length?`<ul class="tips" style="margin-top:8px">${f.changes.map(c=>`<li>${esc(c)}</li>`).join('')}</ul>`:''}</div>
+    <div class="scverify ${clean?'ok':'bad'}">${clean?`✓ Re-checked automatically: no flagged brand, link or banned word is left${(v.checked||[]).length?` (checked: ${v.checked.map(esc).join(', ')})`:''}.`
+      :`⚠ Still needs a look: ${[...stillThere,...left.map(x=>x.match||x.policy)].map(esc).join(', ')}`}${(v.auto_removed||[]).length?` Auto-removed: ${v.auto_removed.map(esc).join(', ')}.`:''}</div>`:''}
+
+    ${fill.length?`<div class="sugt" style="margin-top:18px">Fill these in on Etsy ${need?`<span class="pvpill red" style="margin-left:6px">${need} to do</span>`:''}</div>
+    <p class="hint" style="margin:0 0 8px">Shop Manager → Listings → open the listing → Edit. Filling these in honestly is what protects the listing if it’s reported.</p>
+    <div class="scform">${fill.map(x=>{const t=ST[x.status]||ST.check;return `<div><span class="pvpill ${t[0]}">${t[1]}</span><div><b>${esc(x.field)}</b><span class="to">→ ${esc(x.set_to)}</span><span>${esc(x.why)}</span></div></div>`;}).join('')}</div>`:''}
+
+    <div class="scgrid2" style="margin-top:18px">
+      ${f.who_made&&f.who_made.advice?`<div><div class="sugt">“Who made it?” setting</div><p class="hint" style="margin:0"><b>${esc(SC_WHO[f.who_made.value]||f.who_made.value||'')}</b> — ${esc(f.who_made.advice)}</p></div>`:''}
+      ${(f.photos||[]).length?`<div><div class="sugt">Photos</div><ul class="tips">${f.photos.map(p=>`<li>${esc(p)}</li>`).join('')}</ul></div>`:''}
+    </div>
+    ${(f.protect||[]).length?`<div class="sugt" style="margin-top:14px">Stay protected</div><ul class="tips">${f.protect.map(p=>`<li>${esc(p)}</li>`).join('')}</ul>`:''}
+    ${f.decision!=='remove'?`<div style="margin-top:14px">${cp('all','Copy title, tags &amp; description')}</div>`:''}`;
+  const val={t:f.title,g:(f.tags||[]).join(', '),m:(f.materials||[]).join(', '),d:f.description||'',
+    all:'TITLE:\n'+f.title+'\n\nTAGS:\n'+(f.tags||[]).join(', ')+'\n\nMATERIALS:\n'+(f.materials||[]).join(', ')+'\n\nDESCRIPTION:\n'+(f.description||'')};
+  s.querySelectorAll('[data-cp]').forEach(b=>b.onclick=async()=>{const ok=await copyText(val[b.dataset.cp]);const o=b.textContent;b.textContent=ok?'Copied ✓':'Copy failed';setTimeout(()=>b.textContent=o,1400);});
 }
 
 /* run boot AFTER the whole script has parsed, so every const (kwListGet, CAL_EVENTS…) is initialised */

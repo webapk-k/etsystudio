@@ -31,6 +31,11 @@ try {
     $etsyKey  = trim((string) ($config['etsy_api_key'] ?? ''));
     $notes    = [];
 
+    if (($in['action'] ?? '') === 'fix') {   // step 2: the "fix agent" — runs after a scan, on its findings
+        echo json_encode(['ok' => true, 'fix' => scan_fix(scan_client($config, $provider), $in, $provider)], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
     if (!preg_match('~/listing/(\d+)(?:/([^/?#]+))?~i', $url, $lm) && !preg_match('~^(\d{6,})$~', $url, $lm)) {
         throw new RuntimeException('Paste an Etsy listing link, like https://www.etsy.com/listing/1234567890/product-name');
     }
@@ -243,6 +248,128 @@ JUDGING
 SYS;
 }
 
+/** The fix agent: rewrites the listing so every finding is gone, then the result is verified here. */
+function scan_fix(object $client, array $in, string $provider): array {
+    $L = (array) ($in['listing'] ?? []);
+    $F = (array) ($in['findings'] ?? []);
+    if (trim((string) ($L['title'] ?? '')) === '') { throw new RuntimeException('Scan a listing first.'); }
+    $str = fn($v, $n = 300) => mb_substr(trim((string) $v), 0, $n);
+    $listing = [
+        'title' => $str($L['title'] ?? '', 200), 'tags' => array_slice(array_map($str, (array) ($L['tags'] ?? [])), 0, 13),
+        'materials' => array_slice(array_map($str, (array) ($L['materials'] ?? [])), 0, 13),
+        'who_made' => $str($L['who_made'] ?? '', 30), 'production_partners' => (int) ($L['production_partners'] ?? 0),
+        'price' => $str($L['price'] ?? '', 30), 'description' => $str($L['description'] ?? '', 4000),
+        'etsy_form_settings' => is_array($L['settings'] ?? null) ? array_slice($L['settings'], 0, 25) : 'unknown (not read from Etsy)',
+    ];
+    $pick = fn(array $rows, array $keys) => array_map(fn($r) => array_intersect_key((array) $r, array_flip($keys)), array_slice($rows, 0, 15));
+    $findings = [
+        'verdict'           => $str($F['verdict'] ?? '', 10),
+        'ip'                => $pick((array) ($F['ip'] ?? []), ['term', 'owner', 'kind', 'where', 'severity', 'text']),
+        'issues'            => $pick((array) ($F['issues'] ?? []), ['severity', 'policy', 'where', 'match', 'text']),
+        'photo_findings'    => $str($F['photo_findings'] ?? '', 400),
+        'same_product_in_other_shops' => (int) ($F['same'] ?? 0),
+        'close_matches'     => (int) ($F['close'] ?? 0),
+    ];
+
+    // terms that must not survive the rewrite
+    $banned = [];
+    foreach ($findings['ip'] as $x) { $banned[] = (string) ($x['term'] ?? ''); }
+    foreach ($findings['issues'] as $x) {
+        if (preg_match('~intellectual|trademark|copyright|fees|off-etsy|payment|prohibited|medical~i', (string) ($x['policy'] ?? ''))) { $banned[] = (string) ($x['match'] ?? ''); }
+    }
+    $banned = array_values(array_unique(array_filter(array_map('trim', $banned), fn($t) => $t !== '' && mb_strlen($t) <= 60 && str_word_count($t) <= 5)));
+
+    $system = <<<'SYS'
+You are the best Etsy listing fixer: a former Etsy Trust & Safety reviewer who is also a top Etsy SEO copywriter.
+You get a listing plus the problems a compliance scan found. Produce the SAFE, IMPROVED version the seller can paste
+straight into Etsy, plus a clear action plan. Rules:
+- Remove EVERY flagged trademark, brand, character, celebrity, copyrighted phrase, off-Etsy link/contact, medical
+  claim and banned word — from the title, tags, materials AND description. Do not hint at them either (no "S-tanley",
+  "inspired by", "dupe", "compatible with" in title/tags). Use generic buyer words instead (e.g. "Stanley cup" →
+  "40oz insulated tumbler with handle").
+- Never add any other brand name. Keep every true fact the seller gave (sizes, colours, personalisation steps, care,
+  processing/shipping notes). Never invent facts, certifications or materials.
+- Title: max 140 characters, the main buyer search phrase first, natural and readable, no word repeated more than twice,
+  no ALL CAPS.
+- Tags: exactly 13, each max 20 characters, multi-word buyer phrases, no duplicates, no brand names, all relevant.
+- Description: first 160 characters say what it is and who it's for; short scannable sections; keep the seller's
+  personalisation instructions; add a one-line production partner disclosure if the item is designed by the seller
+  but printed/engraved/made by someone else. No external links, emails, phone numbers or social handles.
+- who_made: recommend the honest Etsy "Who made it" setting from the evidence.
+- decision: "keep" (already fine, only polish), "keep_after_fix" (safe once these changes are made), or "remove"
+  (rewording cannot fix it: the design itself is someone's IP, a counterfeit, a prohibited item, or a resold factory
+  item the seller didn't make or design). Be honest — if it must go, say so and say what to sell instead.
+- steps: the concrete actions in order, most important first. priority "must" = needed to be safe, "should" =
+  strongly recommended, "nice" = sales/SEO improvement. Each step one short imperative sentence + why.
+- fill_in: go through the Etsy listing form fields that protect a seller from violations and takedowns, using
+  etsy_form_settings to see what is set: Who made it / What is it / When was it made; Production partner; Category &
+  attributes; Materials; Personalisation (on + instructions); Item weight & dimensions; Processing time; Return policy;
+  Shipping profile; EU/UK GPSR (manufacturer, responsible person, safety warnings, needed to sell to EU/UK buyers);
+  Mature content flag (if adult); AI-generated / digital-file disclosure (if relevant); Photos (5+ of the real item) and
+  video; Children's product details (US CPSIA tracking label, age grading) if it is for kids. For each give status
+  "missing" | "wrong" | "ok" | "check" (when the setting is unknown or null — never call those "missing"), exactly what to select or type in "set_to",
+  and why it protects them. Put missing/wrong first. Only include fields that apply to this product.
+- protect: 4-7 short habits that keep this listing and shop safe going forward (e.g. keep design files/sketches and
+  supplier invoices as proof, use only your own photos, how to respond to an IP report or counter-notice, re-check
+  before seasonal relists).
+- Plain, friendly English for a non-lawyer seller.
+SYS;
+
+    $user = "LISTING:\n" . json_encode($listing, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT)
+          . "\n\nSCAN FINDINGS:\n" . json_encode($findings, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT)
+          . ($banned ? "\n\nWORDS THAT MUST NOT APPEAR ANYWHERE IN YOUR OUTPUT LISTING: " . implode(' | ', $banned) : '')
+          . "\n\nReturn ONLY this JSON:\n"
+          . '{"decision":"keep|keep_after_fix|remove","decision_reason":string,"headline":string (one sentence: what to do),'
+          . '"steps":[{"priority":"must|should|nice","action":string,"why":string}],'
+          . '"title":string,"tags":[13 strings],"materials":[string],"description":string,"changes":[string (what you changed and why, short)],'
+          . '"who_made":{"value":"i_did|someone_else|collective","advice":string},"photos":[string (photo advice)],'
+          . '"fill_in":[{"field":string (as named in Etsy\'s listing form),"status":"missing|wrong|ok|check","set_to":string,"why":string}],"protect":[string],'
+          . '"sell_instead":string (only if decision is remove, else "")}';
+    if ($provider !== 'anthropic') { $user .= "\n\nReturn ONLY the raw JSON, no code fences."; }
+
+    $s = fn() => ['type' => 'string'];
+    $o = fn(array $p) => ['type' => 'object', 'additionalProperties' => false, 'required' => array_keys($p), 'properties' => $p];
+    $schema = $o([
+        'decision' => ['type' => 'string', 'enum' => ['keep', 'keep_after_fix', 'remove']], 'decision_reason' => $s(), 'headline' => $s(),
+        'steps' => ['type' => 'array', 'items' => $o(['priority' => ['type' => 'string', 'enum' => ['must', 'should', 'nice']], 'action' => $s(), 'why' => $s()])],
+        'title' => $s(), 'tags' => ['type' => 'array', 'items' => $s()], 'materials' => ['type' => 'array', 'items' => $s()],
+        'description' => $s(), 'changes' => ['type' => 'array', 'items' => $s()],
+        'who_made' => $o(['value' => $s(), 'advice' => $s()]), 'photos' => ['type' => 'array', 'items' => $s()], 'sell_instead' => $s(),
+        'fill_in' => ['type' => 'array', 'items' => $o(['field' => $s(), 'status' => ['type' => 'string', 'enum' => ['missing', 'wrong', 'ok', 'check']], 'set_to' => $s(), 'why' => $s()])],
+        'protect' => ['type' => 'array', 'items' => $s()],
+    ]);
+    $fx = json_decode($client->message($system, $user, ['max_tokens' => 9000, 'json_schema' => $schema]), true);
+    if (!is_array($fx) || empty($fx['title'])) { throw new RuntimeException('The fix agent returned an unexpected format. Please try again.'); }
+
+    // ---- verify: nothing flagged may survive, and Etsy's limits must hold ----
+    $removed = [];
+    $re = fn($t) => '~(?<![\p{L}\p{N}])' . preg_quote($t, '~') . '(?![\p{L}\p{N}])~iu';
+    $scrub = function (string $s) use ($banned, $re, &$removed): string {
+        foreach ($banned as $t) { if (preg_match($re($t), $s)) { $removed[] = $t; $s = preg_replace($re($t), '', $s); } }
+        $s = preg_replace('~\b(?:https?://|www\.)(?![\w.-]*etsy\.com)\S+~i', '', $s);
+        $s = preg_replace('~[\w.%+-]+@[\w.-]+\.[a-z]{2,}~i', '', $s);
+        return $s;
+    };
+    $tidy = fn(string $s) => trim(preg_replace(['~[ \t]{2,}~', '~\s+([,.!?|])~', '~([,|])\s*(?=[,|])~', '~^[\s,|–-]+|[\s,|–-]+$~u'], [' ', '$1', '', ''], $s));
+    $title = $tidy($scrub((string) $fx['title']));
+    if (mb_strlen($title) > 140) { $title = rtrim(mb_substr($title, 0, 140 - 1)); $title = preg_replace('~\s+\S*$~u', '', $title) ?: $title; }
+    $tags = [];
+    foreach ((array) ($fx['tags'] ?? []) as $t) {
+        $t = trim(mb_strtolower((string) $t));
+        if ($t === '' || $t !== $tidy($scrub($t)) || mb_strlen($t) > 20 || in_array($t, $tags, true)) { if ($t !== '' && $t !== $tidy($scrub($t))) { $removed[] = $t; } continue; }
+        $tags[] = $t;
+    }
+    $desc = trim(preg_replace("~\n{3,}~", "\n\n", preg_replace('~[ \t]{2,}~', ' ', $scrub((string) ($fx['description'] ?? '')))));
+    $mats = array_values(array_filter(array_map(fn($m) => $tidy($scrub((string) $m)), (array) ($fx['materials'] ?? []))));
+
+    $fx['title'] = $title;
+    $fx['tags'] = array_slice($tags, 0, 13);
+    $fx['description'] = $desc;
+    $fx['materials'] = array_slice($mats, 0, 13);
+    $fx['verify'] = ['checked' => $banned, 'auto_removed' => array_values(array_unique($removed)), 'tag_count' => count($fx['tags']), 'title_length' => mb_strlen($title)];
+    return $fx;
+}
+
 function scan_client(array $config, string $provider): object {
     if ($provider === 'gemini') {
         $key = trim($config['gemini_api_key'] ?? '');
@@ -300,6 +427,29 @@ function scan_norm(array $l): array {
         'shop_id'             => (int) ($l['shop_id'] ?? 0),
         'favorites'           => (int) ($l['num_favorers'] ?? 0),
         'views'               => (int) ($l['views'] ?? 0),
+        // what is / isn't filled in on the Etsy form — the fix agent turns this into a "fill these in" list
+        'settings'            => [
+            'category_taxonomy_id'      => $l['taxonomy_id'] ?? null,
+            'when_made'                 => $l['when_made'] ?? null,
+            'is_supply'                 => (bool) ($l['is_supply'] ?? false),
+            'production_partners_count' => count((array) ($l['production_partners'] ?? [])),
+            'is_personalizable'         => (bool) ($l['is_personalizable'] ?? false),
+            // not returned by this API call → null = unknown (so the agent says "check", not "missing")
+            'personalization_instructions_set' => array_key_exists('personalization_instructions', $l) ? !empty($l['personalization_instructions'])
+                                                  : (!empty($l['personalization']) ? true : null),
+            'item_weight_set'           => !empty($l['item_weight']),
+            'item_dimensions_set'       => !empty($l['item_length']) && !empty($l['item_width']),
+            'processing_days'           => isset($l['processing_min']) ? ($l['processing_min'] . '-' . ($l['processing_max'] ?? '')) : null,
+            'return_policy_set'         => !empty($l['return_policy_id']),
+            'shipping_profile_set'      => !empty($l['shipping_profile_id']),
+            'gpsr_manufacturer_set'     => !empty($l['gpsr_manufacturer_id']) || !empty($l['gpsr_manufacturer_type']),
+            'gpsr_responsible_person_set' => !empty($l['gpsr_responsible_person_id']) || !empty($l['gpsr_responsible_person_type']),
+            'gpsr_safety_warnings_set'  => !empty($l['gpsr_safety_warnings']),
+            'style'                     => array_values((array) ($l['style'] ?? [])),
+            'listing_type'              => $l['listing_type'] ?? null,
+            'photo_count'               => count((array) ($l['images'] ?? [])),
+            'has_video'                 => !empty($l['videos']),
+        ],
     ];
 }
 
@@ -366,7 +516,9 @@ function scan_etsy(string $key, string $path): array {
     curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 30, CURLOPT_CONNECTTIMEOUT => 10,
         CURLOPT_HTTPHEADER => ['x-api-key: ' . $key, 'Accept: application/json']]);
     scan_ssl($ch);
-    $body = curl_exec($ch); $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE); $err = curl_error($ch); curl_close($ch);
+    $body = curl_exec($ch);
+    if ($body === false || in_array((int) curl_getinfo($ch, CURLINFO_HTTP_CODE), [500, 502, 503], true)) { usleep(800000); $body = curl_exec($ch); }   // one retry on a network blip
+    $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE); $err = curl_error($ch); curl_close($ch);
     if ($body === false) { throw new RuntimeException('could not reach Etsy (' . $err . ')'); }
     $j = json_decode((string) $body, true);
     if ($status === 404) { throw new RuntimeException('listing not found (deleted, private or a wrong link)'); }
