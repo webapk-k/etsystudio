@@ -502,6 +502,12 @@ td.sku{font-family:var(--mono);font-size:12.5px;color:var(--muted)}
 .crth .n{position:absolute;left:6px;bottom:6px;background:rgba(0,0,0,.65);color:#fff;font-size:10.5px;font-weight:750;border-radius:99px;padding:1px 7px}
 .crth .x{position:absolute;top:5px;right:5px;width:22px;height:22px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;font-size:11px;cursor:pointer}
 .crnotes{width:100%;margin-top:10px;min-height:64px;padding:10px 12px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);color:var(--text);font:inherit;font-size:13.5px;resize:vertical;box-sizing:border-box}
+.crpol{display:grid;grid-template-columns:1fr 1fr;gap:10px 18px}
+.crpol>div{display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:1.45}
+.crpol i{font-style:normal;flex:0 0 auto;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:11px;font-weight:800;margin-top:1px}
+.crpol .ok i{background:var(--ok)}.crpol .warn i{background:var(--warn)}.crpol .bad i{background:var(--err)}
+.crpol b{display:block;font-size:13.5px}.crpol span{display:block;color:var(--muted)}.crpol .fx{color:var(--text);margin-top:2px}
+@media (max-width:640px){.crpol{grid-template-columns:1fr}}
 .crgrid{display:grid;grid-template-columns:1fr 1fr;gap:0 18px}
 @media (max-width:640px){.crgrid{grid-template-columns:1fr}}
 .crtoast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:#222;color:#fff;padding:9px 16px;border-radius:10px;font-size:13.5px;z-index:9999}
@@ -2282,7 +2288,7 @@ function crRender(){
     <div class="crdrop" id="crdrop" tabindex="0"><input type="file" id="crfile" accept="image/*" multiple hidden>
       <div class="crthumbs" id="crthumbs"></div>
       <div class="crhint" id="crhint"><b>📋 Paste, drop or click to add photos</b><span>JPG, PNG or WebP · up to 4 · first photo = main photo</span></div></div>
-    <textarea id="crnotes" class="crnotes" maxlength="1500" placeholder="Optional, but makes it more accurate: size, material, how it’s made, set or single, colours, personalisation… e.g. “Set of 3, about 2 inches each, handmade from polymer clay”"></textarea>
+    <textarea id="crnotes" class="crnotes" maxlength="1500" placeholder="Optional, but makes it more accurate: size, material, how it’s made, set or single, colours, personalisation, and for 3D prints whether the design is your own… e.g. “Set of 3, about 2 inches each, handmade from polymer clay”"></textarea>
     <div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn primary" id="crgo">Create my listing</button></div>
   </section>
   <div id="crout" style="margin-top:20px"></div>`;
@@ -2354,9 +2360,15 @@ function crDraw(c,shots){
   const flags=(c.safety&&c.safety.ip_flags)||[],props=flags.filter(f=>f.kind==='prop'),bad=flags.filter(f=>f.kind!=='prop');
   const checks=c.checks||[],fails=checks.filter(x=>!x[1]);
   const seo=c.seo||{},uk=seo.uk_variants||[],tags=c.tags||[],alts=c.alt_texts||[];
-  const st=bad.length?['likely_violation','⛔ Not safe to sell as it is',`This product shows ${bad.map(f=>'“'+f.term+'”').join(', ')}. That is someone else’s brand or character, so Etsy can remove it. See what to change below.`]
-    :fails.length?['caution','⚠️ Almost ready: one thing to fix first',fails.map(x=>x[0]+(x[2]?' ('+x[2]+')':'')).join(' · ')]
-    :['ok','✅ Ready to list','Every SEO and safety check passed. Copy each part into Etsy as it is.'];
+  // Etsy policy rules (AI per rule + hard rules in code), plus the same instant word scan Policy Violation uses
+  const pol=(c.policy||[]).slice();
+  const inst=pvRules({title:c.title,tags:tags,materials:c.materials||[],description:c.description||''});
+  inst.forEach(x=>pol.push({rule:'Instant rule scan: '+(x.policy||'Etsy rules'),status:x.severity==='red'?'fail':'warn',note:(x.match?'“'+x.match+'” — ':'')+x.text,fix:x.fix||'',code:true}));
+  const pFail=pol.filter(p=>p.status==='fail'),pWarn=pol.filter(p=>p.status==='warn');
+  const st=bad.length||pFail.length?['likely_violation','⛔ Not safe to sell as it is',bad.length?`This product shows ${bad.map(f=>'“'+f.term+'”').join(', ')}. That is someone else’s brand or character, so Etsy can remove it. See what to change below.`:'It breaks an Etsy policy: '+pFail.map(p=>p.rule).join(', ')+'. See the policy check below.']
+    :fails.length||pWarn.length?['caution',`⚠️ Almost ready: ${fails.length+pWarn.length} thing${fails.length+pWarn.length>1?'s':''} to check first`,[...pWarn.map(p=>p.rule),...fails.map(x=>x[0]+(x[2]?' ('+x[2]+')':''))].join(' · ')]
+    :['ok','✅ Ready to list','Every Etsy policy, SEO and safety check passed. Copy each part into Etsy as it is.'];
+  const PS={pass:['ok','✓'],warn:['warn','!'],fail:['bad','✕']};
   const cp=(id,label)=>`<button class="btn ghost sm" data-cp="${id}">${label||'Copy'}</button>`;
   const at=c.attributes||{},atList=Object.keys(at).filter(k=>at[k]&&(!Array.isArray(at[k])||at[k].length))
     .map(k=>[k.replace(/_/g,' ').replace(/^./,s=>s.toUpperCase()),Array.isArray(at[k])?at[k].join(', '):String(at[k])]);
@@ -2364,7 +2376,9 @@ function crDraw(c,shots){
   const out=$('#crout');
   out.innerHTML=`<div class="stack">
     <div class="banner ${st[0]}"><div><div class="bh">${st[1]}</div><div style="font-size:13.5px">${esc(st[2])}</div></div></div>
-    <section class="card pad"><div class="chead"><span class="lbl">Quality check<span class="n">${checks.length-fails.length}/${checks.length}</span></span>${c.category_verified?'<span class="counter">Checked in code, not just by AI</span>':''}</div>
+    ${pol.length?`<section class="card pad"><div class="chead"><span class="lbl">Etsy policy check<span class="n">${pol.filter(p=>p.status==='pass').length}/${pol.length}</span></span><span class="counter">Etsy rulebook + hard rules in code</span></div>
+      <div class="crpol">${pol.map(p=>{const s=PS[p.status]||PS.warn;return `<div class="${s[0]}"><i>${s[1]}</i><div><b>${esc(p.rule)}</b><span>${esc(p.note||'')}</span>${p.fix?`<span class="fx">→ ${esc(p.fix)}</span>`:''}</div></div>`;}).join('')}</div></section>`:''}
+    <section class="card pad"><div class="chead"><span class="lbl">SEO &amp; quality check<span class="n">${checks.length-fails.length}/${checks.length}</span></span>${c.category_verified?'<span class="counter">Checked in code, not just by AI</span>':''}</div>
       <ul class="scquick">${checks.map(x=>`<li class="${x[1]?'ok':'bad'}"><i>${x[1]?'✓':'✕'}</i><span>${esc(x[0])}${x[2]?` <span class="muted">· ${esc(x[2])}</span>`:''}</span></li>`).join('')}</ul></section>
     ${flags.length?`<section class="card pad"><div class="chead"><span class="lbl">Fix before you publish<span class="n">${flags.length}</span></span></div>
       <ul class="pviss">${flags.map(f=>`<li class="${f.kind==='prop'?'amber':'red'}"><span class="pol">${f.kind==='prop'?'Brand in photo':esc(f.kind)}</span><q>${esc(f.term)}</q> — ${esc(f.fix||'')}</li>`).join('')}</ul>

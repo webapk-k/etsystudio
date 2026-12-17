@@ -396,6 +396,15 @@ function scan_polish(array $fx, array $banned): array {
         $out = ($w !== mb_strtolower($w)) ? $w : ((in_array($w, $small, true) && !$first) ? $w : mb_strtoupper(mb_substr($w, 0, 1)) . mb_substr($w, 1));
         $first = false; return $out;
     }, $title);
+    // no word 3×: drop later comma-phrases that would repeat a word a third time (keyword stuffing)
+    $segs = preg_split('~\s*,\s*~u', $title); $cnt = []; $keep = [];
+    foreach ($segs as $i => $sg) {
+        $ws = array_filter(preg_split('~[^\p{L}]+~u', mb_strtolower($sg)), fn($w) => mb_strlen($w) > 3);
+        $tmp = $cnt; foreach ($ws as $w) { $tmp[$w] = ($tmp[$w] ?? 0) + 1; }
+        if ($i > 0 && array_filter($tmp, fn($x) => $x > 2)) { continue; }
+        $cnt = $tmp; $keep[] = $sg;
+    }
+    $title = implode(', ', $keep);
     if (mb_strlen($title) > 140) { $title = rtrim(mb_substr($title, 0, 140 - 1)); $title = preg_replace('~\s+\S*$~u', '', $title) ?: $title; }
     // tags: clean, ≤20 chars, multi-word, no near-duplicates (plural / reordered words); top up from the keyword research
     $sig = function (string $t): string {   // "gifts for her" == "gift for her"; word order ignored
@@ -536,12 +545,23 @@ ACCURACY
   tubes, phones, cups…) must never be named anywhere in the listing or alt text — describe them generically
   ("tubes of acrylic paint") and add them to safety.ip_flags with kind "prop" and fix "crop or retake the photo".
 
-SAFETY (Etsy policies)
+SAFETY (Etsy policies — apply the full ETSY RULEBOOK at the end)
 - No trademarks/brands/characters/celebrities/copyrighted designs in the title, tags, description or alt text.
   If the PRODUCT itself shows a logo, character or brand design, list it in safety.ip_flags and set
   safety.status "unsafe" (or "caution" if it is only a small removable detail) with what to do.
 - No medical claims, no off-Etsy contact, no prohibited items wording, no keyword stuffing.
 - who_made: suggest the honest Etsy setting from the photos/notes (handmade-looking vs factory/supplier item).
+- DESIGN OWNERSHIP: 3D-printed, laser-cut, resin-cast, embroidered-from-file, printed or engraved items are only
+  allowed when the seller designed the file or holds a commercial licence. Downloaded models (Thingiverse,
+  Printables, Cults3D, MakerWorld, Etsy STL shops) without a commercial licence = copyright violation. Popular
+  articulated / "flexi" print-in-place animals are usually someone else's design. Unless the notes say the seller
+  designed it or has a licence, that rule is "warn" with that exact fix. Print-on-demand / factory items need the
+  production partner disclosed.
+- policy: judge the finished listing + photos against EVERY rulebook section, one entry per rule, in this order:
+  "Intellectual property", "Design ownership", "Prohibited items", "Creativity standards (who made)",
+  "Photos & accuracy", "Off-Etsy contact & fees", "Search manipulation", "Product safety & labelling".
+  status: "pass" (clearly fine), "warn" (seller must confirm or fix something), "fail" (violation). note = why, in
+  one short sentence about THIS item; fix = what to do (empty when pass). Do not invent problems.
 
 SEO (do keyword research FIRST, then write from it)
 - seo.primary_keyword: the 2-4 word phrase most buyers would type for exactly this item. seo.keywords: 8-12 long-tail
@@ -560,6 +580,10 @@ SEO (do keyword research FIRST, then write from it)
 - alt_texts: one per photo, in order, 80-250 chars, for a blind shopper: the item first, then what is visible in THAT
   photo (colour, material, angle, scene, any printed text). Use the primary keyword naturally in photo 1. No "image of".
 SYS;
+    // the same Etsy rulebook the Listing Scanner uses
+    $pol = scan_policy();
+    $a = strpos($pol, 'ETSY RULEBOOK'); $b = strpos($pol, 'JUDGING');
+    if ($a !== false && $b !== false) { $system .= "\n\n" . trim(substr($pol, $a, $b - $a)); }
 
     $user = "SELLER NOTES (facts the photos can't show — trust these): " . ($notes !== '' ? $notes : '(none)')
           . "\n\n{$n} photo(s) attached in order.\n\nReturn ONLY this JSON:\n"
@@ -569,7 +593,8 @@ SYS;
           . '"title":string,"tags":[16 strings, best first],"description":string,"materials":[string],'
           . '"category":string,"attributes":{"primary_color":string,"secondary_color":string,"occasion":string,"style":[string]},'
           . '"who_made":{"value":"i_did|someone_else|collective","why":string},"when_made":string,'
-          . '"alt_texts":[' . $n . ' strings, one per photo in order],"to_fill":[string]}';
+          . '"alt_texts":[' . $n . ' strings, one per photo in order],"to_fill":[string],'
+          . '"policy":[{"rule":string,"status":"pass|warn|fail","note":string,"fix":string}]}';
     if ($provider !== 'anthropic') { $user .= "\n\nReturn ONLY the raw JSON, no code fences."; }
 
     $c = scan_ask($client, $system, $user, ['max_tokens' => 9000, 'parts' => $parts],
@@ -614,7 +639,83 @@ SYS;
     if ($flags && $c['safety']['status'] === 'safe') { $c['safety']['status'] = 'caution'; }
     $c['checks'] = scan_checks($c, $n);
     $c['to_fill'] = array_values(array_filter((array) ($c['to_fill'] ?? []), 'is_string'));
+    $c['policy'] = scan_create_policy($c, $notes);
     return $c;
+}
+
+/** Etsy policy review of a created listing: the AI's verdict per rule, then hard rules checked in code
+ *  (which can only make a rule stricter, never clear it). Every rule is always present. */
+function scan_create_policy(array $c, string $notes): array {
+    $RULES = ['Intellectual property', 'Design ownership', 'Prohibited items', 'Creativity standards (who made)',
+              'Photos & accuracy', 'Off-Etsy contact & fees', 'Search manipulation', 'Product safety & labelling'];
+    $rank = ['pass' => 0, 'warn' => 1, 'fail' => 2];
+    $out = [];
+    foreach ($RULES as $r) { $out[$r] = ['rule' => $r, 'status' => 'warn', 'note' => 'Not confirmed by the AI this time. Please check this rule yourself.', 'fix' => '', 'code' => false]; }
+    foreach ((array) ($c['policy'] ?? []) as $p) {
+        if (!is_array($p)) { continue; }
+        $name = null;
+        foreach ($RULES as $r) { if (stripos((string) ($p['rule'] ?? ''), strtok($r, ' (')) === 0 || strcasecmp((string) ($p['rule'] ?? ''), $r) === 0) { $name = $r; break; } }
+        $st = (string) ($p['status'] ?? '');
+        if (!$name || !isset($rank[$st])) { continue; }
+        $out[$name] = ['rule' => $name, 'status' => $st, 'note' => mb_substr(trim((string) ($p['note'] ?? '')), 0, 300),
+                       'fix' => $st === 'pass' ? '' : mb_substr(trim((string) ($p['fix'] ?? '')), 0, 300), 'code' => false];
+    }
+    $raise = function (string $rule, string $st, string $note, string $fix) use (&$out, $rank) {
+        if ($rank[$st] < $rank[$out[$rule]['status']]) { return; }
+        if ($rank[$st] > $rank[$out[$rule]['status']] || $out[$rule]['note'] === '' || !$out[$rule]['code']) {
+            $out[$rule] = ['rule' => $rule, 'status' => $st, 'note' => $note, 'fix' => $fix, 'code' => true];
+        }
+    };
+    $flags = (array) ($c['safety']['ip_flags'] ?? []);
+    $text  = mb_strtolower(implode("\n", array_merge([(string) $c['title'], (string) ($c['description'] ?? '')],
+                (array) ($c['tags'] ?? []), (array) ($c['materials'] ?? []), (array) ($c['alt_texts'] ?? []))));
+    $about = mb_strtolower(implode(' ', [(string) $c['title'], (string) ($c['product']['what'] ?? ''), implode(' ', (array) ($c['materials'] ?? [])), implode(' ', (array) ($c['tags'] ?? [])), $notes]));
+
+    // 1. IP — the product itself vs props in the photo; brand words left in the text
+    $prod = array_filter($flags, fn($f) => ($f['kind'] ?? '') !== 'prop');
+    $props = array_filter($flags, fn($f) => ($f['kind'] ?? '') === 'prop');
+    if ($prod) { $raise('Intellectual property', 'fail', 'The product shows ' . implode(', ', array_map(fn($f) => '“' . $f['term'] . '”', $prod)) . ', which belongs to someone else.', 'Do not sell it with that design. Remove the logo or character, or sell a different design.'); }
+    if (preg_match('~\b(stanley|disney|marvel|nike|adidas|louis vuitton|chanel|gucci|barbie|taylor swift|harry potter|pok[eé]mon|pikachu|hello kitty|sanrio|bluey|starbucks|yeti|cricut|lego|nfl|nba|mlb|star wars|minecraft|fortnite|baby yoda|grogu|mickey|minnie|spiderman|spider-man|batman|superman|squishmallow|stitch|frozen|labubu|sonic|mario|zelda|hogwarts|friends tv)\b~u', $text, $m)) {
+        $raise('Intellectual property', 'fail', '“' . $m[1] . '” is a protected brand or character name and is still in the listing text.', 'Remove “' . $m[1] . '” from the title, tags, description and alt text.');
+    }
+    if ($props) { $raise('Photos & accuracy', 'warn', 'A brand name is visible on a prop in the photos: ' . implode(', ', array_map(fn($f) => (string) $f['term'], $props)) . '.', 'Crop it out or retake that photo before publishing.'); }
+
+    // 2. design ownership — files someone else designed (3D models, cut files, embroidery files, print designs)
+    if (preg_match('~\b(3d[ -]?print\w*|print[ -]in[ -]place|pla|petg|resin print\w*|articulat\w*|flexi|laser[ -]?cut\w*|engrav\w*|embroider\w*|sublimat\w*|print[ -]on[ -]demand|dtf|screen print\w*|svg|stl)\b~u', $about)
+        && !preg_match('~\b(my own design|own design|i designed|designed by me|designed it myself|my design|original design|commercial licen[cs]e|licensed|licence to sell|license to sell)\b~u', mb_strtolower($notes))) {
+        $raise('Design ownership', 'warn', 'This is made from a design file (3D model, cut, print or embroidery file). Etsy only allows it if you designed the file or hold a commercial licence.',
+               'If you designed it, add “my own design” to your notes. If you downloaded it (Thingiverse, Printables, Cults3D, MakerWorld, Etsy STL shops), only sell with the designer’s commercial licence and credit them as Etsy asks.');
+    }
+
+    // 3. prohibited items / medical claims
+    if (preg_match('~\b(cures?|heals?|healing properties|treats? (anxiety|pain|depression|insomnia)|prevents? (cancer|disease)|fda[ -]approved|clinically proven|medical grade|detox|anti[ -]?anxiety|pain relief|cbd|thc|kratom|vape|ivory|tortoiseshell)\b~u', $text, $m)) {
+        $raise('Prohibited items', 'fail', '“' . $m[1] . '” is a medical claim or prohibited item word.', 'Remove that wording. Describe only what the item is and how it is made.');
+    }
+    if (preg_match('~\bteething\b~u', $text)) { $raise('Prohibited items', 'fail', 'Teething jewellery for babies is not allowed on Etsy.', 'Do not sell it as a teething item.'); }
+
+    // 4. who made it — someone else / collective needs a production partner
+    $who = (string) ($c['who_made']['value'] ?? '');
+    if ($who === 'someone_else' || $who === 'collective') {
+        $raise('Creativity standards (who made)', 'warn', 'Someone else helps make this item.', 'Add your production partner in Etsy (Shop Manager → Settings → Production partners) and select it on this listing. Selling factory items as handmade is not allowed.');
+    }
+
+    // 5. off-Etsy contact / payment (also scrubbed from the text — this catches anything left)
+    if (preg_match('~(https?://|www\.|\S+@\S+\.\w+|\b(whatsapp|instagram|insta|facebook|tiktok|telegram|paypal|venmo|cash ?app|zelle|my website|dm me)\b|\+?\d[\d \-]{8,}\d)~u', $text, $m)) {
+        $raise('Off-Etsy contact & fees', 'fail', '“' . trim($m[0]) . '” sends buyers off Etsy.', 'Remove links, handles, emails, phone numbers and outside payment words.');
+    }
+
+    // 6. search manipulation — repeated words / tags (also enforced in the SEO checks)
+    $words = array_count_values(array_filter(preg_split('~[^\p{L}]+~u', mb_strtolower((string) $c['title'])), fn($w) => mb_strlen($w) > 3));
+    $rep = array_keys(array_filter($words, fn($x) => $x > 2));
+    if ($rep) { $raise('Search manipulation', 'fail', 'The title repeats “' . implode('”, “', $rep) . '” more than twice (keyword stuffing).', 'Use each word at most twice.'); }
+
+    // 7. product safety — children, candles, electrical, cosmetics need labels / GPSR info
+    if (preg_match('~\b(baby|babies|infant|toddler|kids?|children|child|nursery|toy)\b~u', $about)) {
+        $raise('Product safety & labelling', 'warn', 'It may be seen as a children’s product.', 'If it is for kids: check small-part (choking) safety, add an age warning, and for US sales the CPSIA tracking label. If it is decor, say “not a toy, not for children under 14” in the description.');
+    } elseif (preg_match('~\b(candle|wax melt|soap|lotion|balm|cosmetic|skincare|lip balm|led lights?|string lights?|night light|solar|battery|batteries|electric\w*|plug[ -]in|usb|lamp)\b~u', $about)) {
+        $raise('Product safety & labelling', 'warn', 'This item needs safety information (fire, skin or electrical).', 'Add safety warnings in the description, and fill Etsy’s GPSR fields (manufacturer, EU/UK responsible person, safety info) to sell to the EU and UK.');
+    }
+    return array_values($out);
 }
 
 /** Alt texts: one per photo, flagged terms removed, ≤250 chars. */
