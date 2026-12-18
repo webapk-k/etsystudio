@@ -513,6 +513,7 @@ td.sku{font-family:var(--mono);font-size:12.5px;color:var(--muted)}
 .sastats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:14px}
 .sastats>div{background:var(--surface-2);border-radius:10px;padding:10px 12px}
 .sastats b{display:block;font-size:16px}.sastats small{font-size:11.5px;color:var(--muted)}
+.saproof{margin-top:10px;font-size:12.5px;color:var(--ok-ink);background:var(--ok-bg);border-radius:8px;padding:7px 10px}
 .sawhy{margin:10px 0 0;font-size:13.5px;line-height:1.55}
 .satop{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
 .satop a{border:1px solid var(--border);border-radius:10px;overflow:hidden;color:inherit;text-decoration:none;background:var(--surface)}
@@ -2483,7 +2484,7 @@ function saDraw(a){
         <div><span>Competition</span><b>${esc(d.competition_label||'—')}</b><small>${saNum(d.total)} listings</small></div>
         <div><span>New listings taking off</span><b>${d.new_winners??'—'}</b><small>&lt;4 months old, 10+ fav</small></div>
         <div><span>Best sellers’ price</span><b>${saMoney(d.price_mid)}</b><small>${saMoney(d.price_low)} – ${saMoney(d.price_high)}</small></div>
-      </div>${i.confidence==='low'?'<p class="hint" style="margin:8px 0 0">ⓘ Few exact matches on Etsy for this search, so the numbers are a rough guide (score capped).</p>':''}`:'<p class="hint">Etsy data wasn’t available for this idea.</p>'}
+      </div>${d.proof?`<div class="saproof">✓ Proven best seller: ${[d.proof.popular_listings?`<b>${d.proof.popular_listings}</b> matching listings with 100+ favourites`:'',d.proof.shops_1k_sales?`<b>${d.proof.shops_1k_sales}</b> top shops with 1,000+ sales`:'',d.proof.max_shop_sales?`biggest shop <b>${saNum(d.proof.max_shop_sales)}</b> sales`:''].filter(Boolean).join(' · ')} · policy-safe</div>`:''}${i.confidence==='low'?'<p class="hint" style="margin:8px 0 0">ⓘ Few exact matches on Etsy for this search, so the numbers are a rough guide (score capped).</p>':''}`:'<p class="hint">Etsy data wasn’t available for this idea.</p>'}
       ${i.why?`<p class="sawhy">${esc(i.why)}</p>`:''}
       ${i.stand_out?`<p class="sawhy"><b>How to stand out:</b> ${esc(i.stand_out)}</p>`:''}
       ${i.price?`<p class="sawhy"><b>Suggested price:</b> ${esc(i.price)}</p>`:''}
@@ -2507,9 +2508,13 @@ function saDraw(a){
         <div><div class="sugt">Strengths</div><ul class="tips">${(S.strengths||[]).map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>
         <div><div class="sugt">Weak spots</div><ul class="tips">${(S.weaknesses||[]).map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div></div>`:''}
     </section>
-    ${a.summary?`<div class="banner ok"><div><div class="bh">${fast?`🚀 ${fast} product${fast>1?'s':''} with fast-order potential for your store`:'Your best next products'}</div><div style="font-size:13.5px">${esc(a.summary)}</div></div></div>`:''}
-    <div class="chead" style="margin:4px 2px -4px"><span class="lbl">What to list next<span class="n">${ideas.length}</span></span><span class="counter">Ranked by live Etsy data, ${esc(a.date||'')}</span></div>
-    ${ideas.map(card).join('')}
+    ${ideas.length?`${a.summary?`<div class="banner ok"><div><div class="bh">${fast?`🚀 ${fast} proven best seller${fast>1?'s':''} with fast-order potential for your store`:'Proven best sellers for your store'}</div><div style="font-size:13.5px">${esc(a.summary)}</div></div></div>`:''}
+    <div class="chead" style="margin:4px 2px -4px"><span class="lbl">Best sellers to list next<span class="n">${ideas.length}</span></span><span class="counter">Only proven, policy-safe products · live Etsy data, ${esc(a.date||'')}</span></div>
+    ${ideas.map(card).join('')}`
+    :`<div class="banner caution"><div><div class="bh">No proven best seller found in your niche this time</div><div style="font-size:13.5px">None of the ideas had enough sales proof on Etsy (popular listings or big shops), so nothing is recommended. Try again, or add more of your shop in the screenshot so it reads your niche better.</div></div></div>`}
+    ${(a.not_proven||[]).length||(a.unsafe||[]).length?`<section class="card pad"><div class="chead"><span class="lbl">Checked and not recommended<span class="n">${(a.not_proven||[]).length+(a.unsafe||[]).length}</span></span></div>
+      <ul class="pviss">${(a.unsafe||[]).map(q=>`<li class="red"><span class="pol">Policy risk</span><b>${esc(q)}</b> — could break Etsy rules (brand, someone else’s images, mature or prohibited item). Removed.</li>`).join('')}
+      ${(a.not_proven||[]).map(x=>`<li class="amber"><span class="pol">Not proven</span><b>${esc(x.product||x.query)}</b> — ${esc(x.why)}${x.score?` (score ${x.score})`:''}</li>`).join('')}</ul></section>`:''}
     ${(a.store_fixes||[]).length?`<section class="card pad"><div class="chead"><span class="lbl">Fix your store</span></div>
       <ol class="scplan">${a.store_fixes.map(x=>{const p=P[x.priority]||P.medium;return `<li><span class="pvpill ${p[0]}">${p[1]}</span><div><b>${esc(x.fix)}</b><span>${esc(x.why||'')}</span></div></li>`;}).join('')}</ol></section>`:''}
     ${(a.calendar||[]).length?`<section class="card pad"><div class="chead"><span class="lbl">Etsy calendar for your store</span><span class="counter">List 6–8 weeks before each date</span></div>
