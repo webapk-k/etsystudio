@@ -37,6 +37,12 @@ try {
         echo json_encode(['ok' => true, 'create' => $out], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         exit;
     }
+    if (($in['action'] ?? '') === 'advisor') {   // store screenshot(s) → what to list next, from live Etsy demand data
+        $out = scan_advisor(scan_client($config, $provider), $in, $provider, $etsyKey);
+        if ($authUser) { els_history_add($authUser['email'], $authUser['name'] ?? '', 'advisor', mb_substr($out['store']['niche'] ?? '', 0, 80)); }
+        echo json_encode(['ok' => true, 'advisor' => $out], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        exit;
+    }
     if (($in['action'] ?? '') === 'audit') {   // step 2b: the "audit agent" — every tag, the description, category, each photo + alt text
         echo json_encode(['ok' => true, 'audit' => scan_audit(scan_client($config, $provider), $in, $provider)], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         exit;
@@ -675,7 +681,7 @@ function scan_create_policy(array $c, string $notes): array {
     $prod = array_filter($flags, fn($f) => ($f['kind'] ?? '') !== 'prop');
     $props = array_filter($flags, fn($f) => ($f['kind'] ?? '') === 'prop');
     if ($prod) { $raise('Intellectual property', 'fail', 'The product shows ' . implode(', ', array_map(fn($f) => '“' . $f['term'] . '”', $prod)) . ', which belongs to someone else.', 'Do not sell it with that design. Remove the logo or character, or sell a different design.'); }
-    if (preg_match('~\b(stanley|disney|marvel|nike|adidas|louis vuitton|chanel|gucci|barbie|taylor swift|harry potter|pok[eé]mon|pikachu|hello kitty|sanrio|bluey|starbucks|yeti|cricut|lego|nfl|nba|mlb|star wars|minecraft|fortnite|baby yoda|grogu|mickey|minnie|spiderman|spider-man|batman|superman|squishmallow|stitch|frozen|labubu|sonic|mario|zelda|hogwarts|friends tv)\b~u', $text, $m)) {
+    if (preg_match('~\b(stanley|disney|marvel|nike|adidas|louis vuitton|chanel|gucci|barbie|taylor swift|harry potter|pok[eé]mon|pikachu|hello kitty|sanrio|bluey|starbucks|yeti|cricut|lego|nfl|nba|mlb|star wars|minecraft|fortnite|baby yoda|grogu|mickey|minnie|spiderman|spider-man|batman|superman|squishmallow|lilo (and|&) stitch|disney frozen|labubu|sonic|mario|zelda|hogwarts|friends tv)\b~u', $text, $m)) {
         $raise('Intellectual property', 'fail', '“' . $m[1] . '” is a protected brand or character name and is still in the listing text.', 'Remove “' . $m[1] . '” from the title, tags, description and alt text.');
     }
     if ($props) { $raise('Photos & accuracy', 'warn', 'A brand name is visible on a prop in the photos: ' . implode(', ', array_map(fn($f) => (string) $f['term'], $props)) . '.', 'Crop it out or retake that photo before publishing.'); }
@@ -1149,6 +1155,232 @@ function scan_download(array $urls): array {
     }
     curl_multi_close($mh);
     return $out;
+}
+
+/** Several Etsy API GETs at once → [path => decoded array|null]. */
+function scan_etsy_multi(string $key, array $paths): array {
+    // Etsy allows ~10 requests/second: go in groups of 4, then retry anything that failed (429 / blip) once
+    $out = [];
+    $chunks = array_chunk(array_values(array_unique($paths)), 4);
+    foreach ($chunks as $n => $chunk) { if ($n) { usleep(450000); } $out += scan_etsy_multi_once($key, $chunk); }
+    $miss = array_keys(array_filter($out, fn($v) => $v === null));
+    foreach (array_chunk($miss, 3) as $chunk) { usleep(1100000); $out = array_merge($out, array_filter(scan_etsy_multi_once($key, $chunk))); }
+    return $out;
+}
+function scan_etsy_multi_once(string $key, array $paths): array {
+    $mh = curl_multi_init(); $hs = []; $out = [];
+    foreach ($paths as $p) {
+        $ch = curl_init('https://openapi.etsy.com/v3' . $p);
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 25, CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_HTTPHEADER => ['x-api-key: ' . $key, 'Accept: application/json']]);
+        scan_ssl($ch);
+        curl_multi_add_handle($mh, $ch); $hs[$p] = $ch;
+    }
+    do { $st = curl_multi_exec($mh, $run); if ($run) { curl_multi_select($mh, 1.0); } } while ($run && $st === CURLM_OK);
+    foreach ($hs as $p => $ch) {
+        $ok = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE) === 200;
+        $j = $ok ? json_decode((string) curl_multi_getcontent($ch), true) : null;
+        $out[$p] = is_array($j) ? $j : null;
+        curl_multi_remove_handle($mh, $ch); curl_close($ch);
+    }
+    curl_multi_close($mh);
+    return $out;
+}
+
+/* ===================== Store Advisor =====================
+ * 1. Vision: read the store screenshot(s) → niche, style, buyers, prices, what sells, and 10 related product ideas
+ *    written as Etsy searches (what the SAME buyers also look for).
+ * 2. Live Etsy data for every idea: result count (competition), favourites per day and views of the top listings
+ *    (demand — Etsy doesn't publish sales), sales of the shops that win that search, median price.
+ * 3. Score in code (demand vs competition → how fast a new listing can get orders), then the AI explains the best
+ *    ones: why it fits this store, how to stand out, price, title + tags. Data decides the ranking, not the AI. */
+function scan_advisor(object $client, array $in, string $provider, string $etsyKey): array {
+    $images = [];
+    foreach (array_slice((array) ($in['images'] ?? []), 0, 8) as $d) {
+        if (is_string($d) && preg_match('~^data:(image/(?:jpeg|png|webp|gif));base64,([A-Za-z0-9+/=]+)$~', $d, $m) && strlen($m[2]) < 8000000) {
+            $images[] = ['inline_data' => ['mime_type' => $m[1], 'data' => $m[2]]];
+        }
+    }
+    if (!$images) { throw new RuntimeException('Paste a screenshot of your Etsy shop first.'); }
+    if ($etsyKey === '') { throw new RuntimeException('The Etsy API key is missing, so live trend data is not available.'); }
+    $notes = mb_substr(trim((string) ($in['notes'] ?? '')), 0, 1000);
+    $today = date('F j, Y');
+
+    // optional: the real shop (by name or link) → its own listings with favourites
+    $own = null;
+    $shopIn = trim((string) ($in['shop'] ?? ''));
+    if (preg_match('~etsy\.com/(?:[a-z-]+/)?shop/([A-Za-z0-9]+)~i', $shopIn, $sm) || preg_match('~^([A-Za-z0-9]{3,40})$~', $shopIn, $sm)) {
+        try {
+            $s = scan_etsy($etsyKey, '/application/shops?shop_name=' . rawurlencode($sm[1]));
+            $shop = $s['results'][0] ?? null;
+            if ($shop) {
+                $ls = scan_etsy($etsyKey, '/application/shops/' . (int) $shop['shop_id'] . '/listings/active?limit=100');
+                $rows = array_map(fn($l) => ['title' => html_entity_decode((string) $l['title'], ENT_QUOTES), 'fav' => (int) $l['num_favorers'], 'views' => (int) ($l['views'] ?? 0),
+                    'price' => round(($l['price']['amount'] ?? 0) / max(1, $l['price']['divisor'] ?? 100), 2), 'cur' => $l['price']['currency_code'] ?? ''], (array) ($ls['results'] ?? []));
+                usort($rows, fn($a, $b) => $b['fav'] <=> $a['fav']);
+                $own = ['name' => $shop['shop_name'], 'url' => 'https://www.etsy.com/shop/' . $shop['shop_name'], 'sales' => (int) ($shop['transaction_sold_count'] ?? 0),
+                        'reviews' => (int) ($shop['review_count'] ?? 0), 'rating' => $shop['review_average'] ?? null, 'active' => (int) ($shop['listing_active_count'] ?? 0),
+                        'since' => date('Y', (int) ($shop['create_date'] ?? time())), 'top' => array_slice($rows, 0, 15)];
+            }
+        } catch (Throwable $e) { error_log('advisor shop: ' . $e->getMessage()); }
+    }
+
+    // ---- 1. read the store ----
+    $parts = [];
+    foreach ($images as $i => $im) { $parts[] = ['text' => 'SCREENSHOT ' . ($i + 1) . ':']; $parts[] = $im; }
+    $sys1 = "You are a top Etsy growth consultant. Today is {$today}. You read a seller's Etsy shop from screenshots and work out "
+          . "exactly what the shop sells and who buys from it, then list related products the SAME buyers also search for on Etsy.\n"
+          . "Rules: read only what is visible (product titles, photos, prices, sales count, reviews, sections, banner). Never invent numbers. "
+          . "Ideas must fit the shop's skills/materials/style (things this seller could realistically make or source the same way), "
+          . "be specific products (not categories), and NEVER involve brands, characters, team names or celebrities (Etsy IP policy). "
+          . "Mix: products that extend the bestsellers, gift/occasion versions for the next 1-3 months of the Etsy calendar, and 2-3 fresh trend ideas.";
+    $u1 = "SELLER NOTES: " . ($notes !== '' ? $notes : '(none)')
+        . ($own ? "\nREAL SHOP DATA (Etsy API): " . json_encode(array_diff_key($own, ['top' => 1]) + ['most_favourited_listings' => array_map(fn($r) => $r['title'] . ' (' . $r['fav'] . ' fav)', array_slice($own['top'], 0, 10))], JSON_UNESCAPED_UNICODE) : '')
+        . "\n\nReturn ONLY this JSON:\n"
+        . '{"store":{"name":string,"niche":string,"products_seen":[string],"style":string,"buyers":string,"price_range":string,"sales_visible":string,"strengths":[string],"weaknesses":[string]},'
+        . '"ideas":[{"query":"2-4 word Etsy search buyers type, lowercase, MUST name the product type itself (e.g. ceramic bear figurine, not mothers day gift)","product":"the exact product to make","angle":"extend bestseller|seasonal|trend|bundle|personalised"}] (10 ideas, all different searches)}';
+    if ($provider !== 'anthropic') { $u1 .= "\nReturn ONLY the raw JSON, no code fences."; }
+    $r1 = scan_ask($client, $sys1, $u1, ['max_tokens' => 4000, 'parts' => $parts],
+                   fn($j) => is_array($j['store'] ?? null) && count((array) ($j['ideas'] ?? [])) >= 3, 'advisor-read');
+    $store = (array) $r1['store'];
+    $ideas = [];
+    foreach ((array) $r1['ideas'] as $i) {
+        $q = trim(mb_strtolower(preg_replace('~[^\p{L}\p{N} \'&-]+~u', ' ', (string) ($i['query'] ?? ''))));
+        $q = trim(preg_replace('~\s+~', ' ', $q));
+        if ($q === '' || isset($ideas[$q]) || scan_ip_word($q . ' ' . ($i['product'] ?? ''))) { continue; }
+        $ideas[$q] = ['query' => $q, 'product' => mb_substr(trim((string) ($i['product'] ?? $q)), 0, 120), 'angle' => (string) ($i['angle'] ?? '')];
+        if (count($ideas) >= 10) { break; }
+    }
+    if (!$ideas) { throw new RuntimeException('The AI was busy and sent an incomplete answer. Please try again.'); }
+
+    // ---- 2. live Etsy demand for every idea ----
+    $paths = [];
+    foreach ($ideas as $q => $i) { $paths[$q] = '/application/listings/active?limit=50&keywords=' . rawurlencode($q); }
+    $res = scan_etsy_multi($etsyKey, array_values($paths));
+    $now = time(); $shopIds = [];
+    $digitalStore = (bool) preg_match('~\b(pdf|svg|digital|printable|download|pattern|template|stl|png)\b~i', json_encode($store) . ' ' . $notes);
+    foreach ($ideas as $q => &$i) {
+        $j = $res[$paths[$q]] ?? null;
+        if (!$j) { $i['data'] = null; continue; }
+        $ls = [];
+        foreach ((array) ($j['results'] ?? []) as $l) {
+            $age = max(14, ($now - (int) ($l['original_creation_timestamp'] ?? $now)) / 86400);
+            $ls[] = ['id' => (int) $l['listing_id'], 'title' => html_entity_decode((string) $l['title'], ENT_QUOTES), 'url' => strtok((string) $l['url'], '?'),
+                     'fav' => (int) $l['num_favorers'], 'views' => (int) ($l['views'] ?? 0), 'age' => (int) round($age), 'fpd' => $l['num_favorers'] / $age,
+                     'vpd' => ($l['views'] ?? 0) / $age, 'price' => round(($l['price']['amount'] ?? 0) / max(1, $l['price']['divisor'] ?? 100), 2),
+                     'cur' => (string) ($l['price']['currency_code'] ?? ''), 'shop_id' => (int) $l['shop_id'], 'digital' => ($l['listing_type'] ?? '') === 'download'];
+        }
+        $phys = array_values(array_filter($ls, fn($x) => !$x['digital']));   // compare physical with physical (PDF/SVG patterns are another market)
+        if ($digitalStore === false && count($phys) >= 5) { $ls = $phys; }
+        // only listings that really are this product count (Etsy search also returns loose matches)
+        $stem = fn($w) => mb_strlen($w) > 3 ? preg_replace(['~ies$~u', '~(?<!s)s$~u'], ['y', ''], $w) : $w;   // figurines = figurine, puppies = puppy
+        $qw = array_values(array_unique(array_map($stem, array_filter(preg_split('~[^\p{L}\p{N}]+~u', $q), fn($w) => mb_strlen($w) > 2 && !in_array($w, ['and', 'for', 'the', 'with', 'set', 'gift', 'gifts', 'cute', 'tiny', 'mini', 'small', 'handmade'], true)))));
+        $need = max(1, (int) ceil(count($qw) * 0.6));
+        $rel = array_values(array_filter($ls, function ($x) use ($qw, $need, $stem) {
+            $tw = array_map($stem, preg_split('~[^\p{L}\p{N}]+~u', mb_strtolower($x['title'])));
+            return count(array_intersect($qw, $tw)) >= $need;
+        }));
+        $i['relevant'] = count($rel) . '/' . count($ls);
+        $i['confidence'] = count($rel) >= 5 ? 'ok' : 'low';   // too few real matches: the numbers are only a rough guide
+        if (count($rel) >= 5) { $ls = $rel; }
+        usort($ls, fn($a, $b) => $b['fpd'] <=> $a['fpd']);
+        $top = array_slice($ls, 0, 10);
+        $fp = array_map(fn($x) => $x['fpd'], $top); sort($fp);
+        $usd = array_values(array_filter(array_map(fn($x) => $x['cur'] === 'USD' ? $x['price'] : null, $top)));
+        sort($usd);
+        $new = array_filter($ls, fn($x) => $x['age'] <= 120 && $x['fav'] >= 10);   // listings < 4 months old that already took off
+        $i['data'] = ['total' => (int) ($j['count'] ?? 0), 'demand' => $fp ? $fp[(int) floor(count($fp) / 2)] : 0,
+                      'best_fpd' => $top[0]['fpd'] ?? 0, 'new_winners' => count($new), 'price_mid' => $usd ? $usd[(int) floor(count($usd) / 2)] : null,
+                      'price_low' => $usd ? $usd[0] : null, 'price_high' => $usd ? end($usd) : null, 'top' => array_slice($top, 0, 4)];
+        foreach (array_slice($top, 0, 3) as $x) { $shopIds[$x['shop_id']] = true; }
+    }
+    unset($i);
+
+    // sales of the shops winning those searches (Etsy shares shop sales, not listing sales)
+    $sp = [];
+    foreach (array_slice(array_keys($shopIds), 0, 30) as $sid) { $sp[$sid] = '/application/shops/' . $sid; }
+    $shops = $sp ? scan_etsy_multi($etsyKey, array_values($sp)) : [];
+    $ids = [];
+    foreach ($ideas as &$i) {
+        if (!$i['data']) { continue; }
+        foreach ($i['data']['top'] as &$x) {
+            $s = $shops[$sp[$x['shop_id']] ?? ''] ?? null;
+            $x['shop'] = $s['shop_name'] ?? ''; $x['shop_sales'] = isset($s['transaction_sold_count']) ? (int) $s['transaction_sold_count'] : null;
+            $ids[] = $x['id'];
+        }
+        unset($x);
+    }
+    unset($i);
+    // photos of the winning listings
+    $img = [];
+    foreach (array_chunk(array_values(array_unique($ids)), 100) as $chunk) {
+        try {
+            $b = scan_etsy($etsyKey, '/application/listings/batch?includes=Images&listing_ids=' . implode(',', $chunk));
+            foreach ((array) ($b['results'] ?? []) as $l) { $img[(int) $l['listing_id']] = $l['images'][0]['url_570xN'] ?? ($l['images'][0]['url_170x135'] ?? ''); }
+        } catch (Throwable $e) { error_log('advisor images: ' . $e->getMessage()); }
+    }
+
+    // ---- 3. score in code: demand vs competition → speed to first orders ----
+    foreach ($ideas as &$i) {
+        $d = $i['data'];
+        if (!$d) { $i['score'] = 0; $i['speed'] = 'unknown'; continue; }
+        foreach ($d['top'] as &$x) { $x['image'] = $img[$x['id']] ?? ''; $x['fpd'] = round($x['fpd'], 2); $x['vpd'] = round($x['vpd'], 1); }
+        unset($x);
+        $demand = min(100, $d['demand'] * 40 + $d['best_fpd'] * 8 + $d['new_winners'] * 6);    // ~2.5 fav/day median = top demand
+        $comp   = $d['total'] <= 0 ? 0 : min(100, log10($d['total']) * 20);                      // 100 results ≈ 40, 100k ≈ 100
+        $d['demand_score'] = (int) round($demand);
+        $d['competition_score'] = (int) round($comp);
+        $i['score'] = (int) round(max(0, min(100, $demand * 0.65 + (100 - $comp) * 0.35)));
+        if (($i['confidence'] ?? 'ok') === 'low') { $i['score'] = min($i['score'], 40); }
+        $i['speed'] = $d['total'] < 30 ? 'untested' : ($i['score'] >= 55 ? 'fast' : ($i['score'] >= 35 ? 'medium' : 'slow'));
+        $d['demand_label'] = $demand >= 55 ? 'High' : ($demand >= 25 ? 'Medium' : 'Low');
+        $d['competition_label'] = $d['total'] < 3000 ? 'Low' : ($d['total'] < 25000 ? 'Medium' : 'High');
+        $i['data'] = $d;
+    }
+    unset($i);
+    $ranked = array_values($ideas);
+    usort($ranked, fn($a, $b) => $b['score'] <=> $a['score']);
+
+    // ---- 4. the AI explains the data-ranked ideas ----
+    $table = array_map(fn($i) => ['query' => $i['query'], 'product' => $i['product'], 'angle' => $i['angle'], 'score' => $i['score'], 'speed' => $i['speed'], 'data_confidence' => $i['confidence'] ?? 'ok',
+        'results_on_etsy' => $i['data']['total'] ?? null, 'demand' => $i['data']['demand_label'] ?? null, 'median_favs_per_day_top10' => isset($i['data']) ? round($i['data']['demand'], 2) : null,
+        'new_listings_taking_off' => $i['data']['new_winners'] ?? null, 'usd_price_low_mid_high' => isset($i['data']) ? [$i['data']['price_low'], $i['data']['price_mid'], $i['data']['price_high']] : null,
+        'top_sellers' => array_map(fn($x) => $x['title'] . ' — ' . $x['fav'] . ' fav in ' . $x['age'] . ' days' . ($x['shop_sales'] !== null ? ', shop ' . $x['shop_sales'] . ' sales' : ''), $i['data']['top'] ?? [])], $ranked);
+    $sys2 = "You are a top Etsy growth consultant. Today is {$today}. You get a seller's store profile and LIVE Etsy data for product ideas, "
+          . "already ranked by a demand-vs-competition score. Explain the data honestly and make it actionable. Rules: keep the given ranking; "
+          . "cite the real numbers; never promise sales; no brands/characters/celebrities; plain, short sentences for a non-expert seller.";
+    $u2 = "STORE: " . json_encode($store, JSON_UNESCAPED_UNICODE) . ($own ? "\nSHOP STATS: {$own['sales']} sales, {$own['reviews']} reviews, {$own['active']} active listings." : '')
+        . "\n\nIDEAS WITH LIVE ETSY DATA (ranked):\n" . json_encode($table, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+        . "\n\nReturn ONLY this JSON:\n"
+        . '{"summary":"3-4 sentences: what this store is, its best direction, what to list first",'
+        . '"picks":[{"query":string (same as input),"why":"why it fits THIS store + what the data shows","stand_out":"how to make it different from the top sellers","price":"suggested price range in USD","title":"ready Etsy title 100-140 chars, no brands","tags":[5 strings, max 20 chars]}] (one per idea, same order),'
+        . '"store_fixes":[{"fix":string,"why":string,"priority":"high|medium|low"}] (4-7, from what the screenshots show: banner, sections, photos, prices, titles, reviews, about),'
+        . '"calendar":[{"when":"month or date","event":string,"what_to_list":string}] (next 3 months of the Etsy calendar that fit this store),'
+        . '"avoid":[{"product":string,"why":string}] (0-3: low-demand or risky items seen in the store or ideas)}';
+    if ($provider !== 'anthropic') { $u2 .= "\nReturn ONLY the raw JSON, no code fences."; }
+    $r2 = [];
+    try {
+        $r2 = scan_ask($client, $sys2, $u2, ['max_tokens' => 7000], fn($j) => !empty($j['summary']) && is_array($j['picks'] ?? null), 'advisor-explain');
+    } catch (Throwable $e) { error_log('advisor explain: ' . $e->getMessage()); }
+    $byQ = [];
+    foreach ((array) ($r2['picks'] ?? []) as $p) { if (is_array($p)) { $byQ[mb_strtolower(trim((string) ($p['query'] ?? '')))] = $p; } }
+    foreach ($ranked as $k => &$i) {
+        $p = $byQ[$i['query']] ?? ((array) ($r2['picks'][$k] ?? []));
+        $tags = array_values(array_filter(array_map(fn($t) => mb_strtolower(trim((string) $t)), (array) ($p['tags'] ?? [])), fn($t) => $t !== '' && mb_strlen($t) <= 20 && !scan_ip_word($t)));
+        $title = trim((string) ($p['title'] ?? ''));
+        $i += ['why' => (string) ($p['why'] ?? ''), 'stand_out' => (string) ($p['stand_out'] ?? ''), 'price' => (string) ($p['price'] ?? ''),
+               'title' => scan_ip_word($title) ? '' : mb_substr($title, 0, 140), 'tags' => array_slice($tags, 0, 5)];
+    }
+    unset($i);
+    $list = fn($k, $f) => array_values(array_filter((array) ($r2[$k] ?? []), fn($x) => is_array($x) && !empty($x[$f])));
+    return ['store' => $store, 'own' => $own, 'summary' => (string) ($r2['summary'] ?? ''), 'ideas' => $ranked,
+            'store_fixes' => $list('store_fixes', 'fix'), 'calendar' => $list('calendar', 'event'), 'avoid' => $list('avoid', 'product'),
+            'explained' => !empty($r2), 'date' => $today];
+}
+
+/** True when the text names a well-known brand / character / franchise (Etsy IP risk). */
+function scan_ip_word(string $s): bool {
+    return (bool) preg_match('~\b(stanley|disney|marvel|nike|adidas|louis vuitton|chanel|gucci|barbie|taylor swift|swiftie|harry potter|pok[eé]mon|pikachu|hello kitty|sanrio|bluey|starbucks|yeti|cricut|lego|nfl|nba|mlb|star wars|minecraft|fortnite|grogu|baby yoda|mickey|minnie|spider-?man|batman|superman|squishmallow|lilo (and|&) stitch|labubu|sonic|super mario|zelda|hogwarts|sesame street|peppa pig|paw patrol|cocomelon|simpsons|looney|snoopy|peanuts gang|care bears?|my little pony|transformers|hot wheels|air jordans?|crocs|owala)\b~iu', $s);
 }
 
 function scan_ssl($ch): void {

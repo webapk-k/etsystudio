@@ -502,6 +502,26 @@ td.sku{font-family:var(--mono);font-size:12.5px;color:var(--muted)}
 .crth .n{position:absolute;left:6px;bottom:6px;background:rgba(0,0,0,.65);color:#fff;font-size:10.5px;font-weight:750;border-radius:99px;padding:1px 7px}
 .crth .x{position:absolute;top:5px;right:5px;width:22px;height:22px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;font-size:11px;cursor:pointer}
 .crnotes{width:100%;margin-top:10px;min-height:64px;padding:10px 12px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);color:var(--text);font:inherit;font-size:13.5px;resize:vertical;box-sizing:border-box}
+.sarow{display:flex;margin-top:10px}
+.sastore{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px 18px}
+.sastore span,.sastats span{display:block;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin-bottom:2px}
+.sastore b{font-size:13.5px;font-weight:600;line-height:1.45}
+.sahead{display:flex;align-items:center;gap:12px}
+.sarank{flex:0 0 auto;width:34px;height:34px;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center;font-weight:800;font-size:15px}
+.sat{flex:1;min-width:0}.sat b{display:block;font-size:15.5px;line-height:1.35}.sat span{font-size:12.5px}
+.sascore{flex:0 0 auto;text-align:right;line-height:1}.sascore b{font-size:24px;font-weight:800}.sascore small{font-size:11px;color:var(--muted)}
+.sastats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:14px}
+.sastats>div{background:var(--surface-2);border-radius:10px;padding:10px 12px}
+.sastats b{display:block;font-size:16px}.sastats small{font-size:11.5px;color:var(--muted)}
+.sawhy{margin:10px 0 0;font-size:13.5px;line-height:1.55}
+.satop{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.satop a{border:1px solid var(--border);border-radius:10px;overflow:hidden;color:inherit;text-decoration:none;background:var(--surface)}
+.satop a:hover{border-color:var(--accent)}
+.satop .im{aspect-ratio:1;background:var(--surface-2) center/cover no-repeat}
+.satop .bd{padding:7px 9px;font-size:11.5px;line-height:1.4}
+.satop .bd b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:600;margin-bottom:3px}
+.satop .bd span{display:block;color:var(--muted)}
+@media (max-width:760px){.sastats,.satop{grid-template-columns:repeat(2,1fr)}}
 .crpol{display:grid;grid-template-columns:1fr 1fr;gap:10px 18px}
 .crpol>div{display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:1.45}
 .crpol i{font-style:normal;flex:0 0 auto;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:11px;font-weight:800;margin-top:1px}
@@ -819,6 +839,7 @@ body.showing-landing .topbar .brand{display:flex}
     <button class="sb-item sb-sub" data-view="imgregen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z"/><path d="M19 15v4M17 17h4"/></svg>Image Regenerate</button>
     <button class="sb-item" data-view="policy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>Policy Violation</button>
     <button class="sb-item" data-view="scan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="m8 12 3 3 5-6"/></svg>Listing Scanner</button>
+    <button class="sb-item" data-view="advisor"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l1.5-5h15L21 9"/><path d="M3 9h18v2a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0Z"/><path d="M5 13v8h14v-8"/><path d="m10 17 2-2 2 2"/></svg>Store Advisor</button>
     <div class="sb-sep"></div>
     <button class="sb-item" data-view="plans"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l3 6.3 6.9.9-5 4.8 1.2 6.9L12 18.6 5.9 20.9 7.1 14l-5-4.8 6.9-.9L12 2Z"/></svg>Plans &amp; Pricing</button>
   </nav>
@@ -1417,6 +1438,7 @@ function showView(v){
   else if(v==='imgregen')renderImgRegen();
   else if(v==='policy')renderPolicy();
   else if(v==='scan')renderScan();
+  else if(v==='advisor')renderAdvisor();
   else if(v==='plans')renderPaywall(false);
 }
 function openSidebar(){const s=$('#sidebar');if(s)s.classList.add('open');const b=$('#sbBackdrop');if(b)b.classList.add('show');}
@@ -2304,6 +2326,7 @@ function crRender(){
 }
 /* paste anywhere on the page while the Create tab is open */
 document.addEventListener('paste',e=>{
+  if($('#sadrop')){const fs=[...(e.clipboardData&&e.clipboardData.items||[])].filter(i=>i.kind==='file'&&i.type.startsWith('image/')).map(i=>i.getAsFile()).filter(Boolean);if(fs.length){e.preventDefault();saAdd(fs);}return;}
   if(!$('#crdrop'))return;
   const fs=[...(e.clipboardData&&e.clipboardData.items||[])].filter(i=>i.kind==='file'&&i.type.startsWith('image/')).map(i=>i.getAsFile()).filter(Boolean);
   if(fs.length){e.preventDefault();crAdd(fs);}
@@ -2355,6 +2378,147 @@ async function crCreate(){
     else crDraw(r.create,shots);
   }catch(e){if(run===scRun){scBusy(out,'',crCreate);out.querySelector('.scbusy b').textContent='The listing wasn’t created this time.';out.querySelector('.scbusy span').textContent='Network or AI hiccup. Press Try again.';}}
   finally{clearInterval(tm);if(run===scRun){go.disabled=false;go.textContent='Create my listing';}}
+}
+/* ---- Store Advisor: shop screenshot(s) → what to list next, ranked by live Etsy demand vs competition ---- */
+let saShots=[];   // [{thumb, tiles:[dataURL…]}] — tall full-page screenshots are cut into readable tiles
+const SA_MAX_TILES=8;
+function renderAdvisor(){
+  const w=frame();
+  w.innerHTML=`<section class="hero-input">
+    <div class="chead" style="margin-bottom:6px"><span class="lbl">✦ Store Advisor</span></div>
+    <p class="hint" style="margin:0 0 14px 2px">Paste a <b>full screenshot of your Etsy shop</b> (Ctrl+V), or drop it here. It reads what your store sells and who buys from it, then checks <b>live Etsy data</b> for related products: how fast the top listings are gaining favourites, how many shops compete, and what the best sellers charge. You get the products most likely to bring <b>fast orders</b> for your store, ranked.</p>
+    <div class="crdrop" id="sadrop" tabindex="0"><input type="file" id="safile" accept="image/*" multiple hidden>
+      <div class="crthumbs" id="sathumbs"></div>
+      <div class="crhint" id="sahint"><b>📋 Paste, drop or click to add shop screenshots</b><span>Full-page screenshots are fine (they’re split automatically) · up to 4</span></div></div>
+    <div class="sarow">
+      <div class="urlbox"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l1.5-5h15L21 9"/><path d="M5 13v8h14v-8"/></svg>
+        <input id="sashop" placeholder="Optional: your shop name or link (adds your real sales & best listings)" autocomplete="off"></div>
+    </div>
+    <textarea id="sanotes" class="crnotes" maxlength="1000" placeholder="Optional: what you can make, materials, budget, what you don’t want to sell…"></textarea>
+    <div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn primary" id="sago">Analyse my store</button></div>
+  </section>
+  <div id="saout" style="margin-top:20px"></div>`;
+  const drop=$('#sadrop'),file=$('#safile');
+  drop.onclick=e=>{if(!e.target.closest('.crthumbs .x'))file.click();};
+  drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();file.click();}};
+  file.onchange=()=>{saAdd([...file.files]);file.value='';};
+  drop.ondragover=e=>{e.preventDefault();drop.classList.add('over');};
+  drop.ondragleave=()=>drop.classList.remove('over');
+  drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');saAdd([...e.dataTransfer.files]);};
+  $('#sago').onclick=saRun;
+  saThumbs();
+}
+/* width ≤1280; tall pages cut into 1280×1600 tiles so the text stays readable for the AI */
+function saTiles(f){
+  return new Promise((ok,bad)=>{
+    const u=URL.createObjectURL(f),im=new Image();
+    im.onload=()=>{
+      const k=Math.min(1,1280/im.width),W=Math.round(im.width*k),H=Math.round(im.height*k),T=1600,tiles=[];
+      for(let y=0;y<H&&tiles.length<6;y+=T){
+        const h=Math.min(T,H-y);if(h<120&&tiles.length)break;
+        const c=document.createElement('canvas');c.width=W;c.height=h;const g=c.getContext('2d');
+        g.fillStyle='#fff';g.fillRect(0,0,W,h);g.drawImage(im,0,-y,W,H);tiles.push(c.toDataURL('image/jpeg',.85));
+      }
+      const t=document.createElement('canvas'),tk=Math.min(1,220/im.width);t.width=Math.round(im.width*tk);t.height=Math.round(Math.min(im.height*tk,220));
+      t.getContext('2d').drawImage(im,0,0,t.width,im.height*tk);
+      URL.revokeObjectURL(u);ok({thumb:t.toDataURL('image/jpeg',.8),tiles});
+    };
+    im.onerror=()=>{URL.revokeObjectURL(u);bad();};
+    im.src=u;
+  });
+}
+async function saAdd(files){
+  for(const f of files.filter(f=>f.type.startsWith('image/'))){
+    if(saShots.length>=4){crToast('Up to 4 screenshots');break;}
+    try{saShots.push(await saTiles(f));}catch(e){crToast('Could not read that image');}
+  }
+  saThumbs();
+}
+function saThumbs(){
+  const t=$('#sathumbs');if(!t)return;
+  t.innerHTML=saShots.map((p,i)=>`<div class="crth" style="background-image:url('${p.thumb}');background-position:top center">${p.tiles.length>1?`<span class="n">${p.tiles.length} parts</span>`:''}<button class="x" data-i="${i}" aria-label="Remove screenshot">✕</button></div>`).join('');
+  t.querySelectorAll('.x').forEach(b=>b.onclick=e=>{e.stopPropagation();saShots.splice(+b.dataset.i,1);saThumbs();});
+  $('#sahint').style.display=saShots.length>=4?'none':'';
+  $('#sadrop').classList.toggle('has',saShots.length>0);
+}
+let saSeq=0;
+async function saRun(){
+  const out=$('#saout'),go=$('#sago');
+  if(!saShots.length){crToast('Paste a screenshot of your shop first');$('#sadrop').focus();return;}
+  const run=++saSeq;
+  go.disabled=true;go.textContent='Analysing…';
+  const steps=['Reading your store from the screenshot','Working out your niche, style & buyers','Finding related products your buyers search for','Pulling live Etsy data: demand, competition, prices','Checking the shops that win each search','Ranking by speed to first orders'];
+  out.innerHTML=`<section class="card pad"><div class="chead"><span class="lbl">Analysing your store…</span><span class="counter">30–90 sec</span></div><ul class="scsteps" id="sasteps">${steps.map(s=>`<li><i></i>${s}</li>`).join('')}</ul></section>`;
+  let k=0;const tick=()=>{$$('#sasteps li').forEach((x,i)=>{x.className=i<k?'done':i===k?'on':'';});};tick();
+  const tm=setInterval(()=>{if(k<steps.length-1){k++;tick();}},8000);
+  const tiles=[];saShots.forEach(s=>s.tiles.forEach(t=>tiles.push(t)));
+  const body=JSON.stringify({action:'advisor',token:getToken(),images:tiles.slice(0,SA_MAX_TILES),shop:($('#sashop').value||'').trim(),notes:($('#sanotes').value||'').trim()});
+  const ask=()=>fetch('api/scan.php',{method:'POST',headers:{'Content-Type':'application/json'},body}).then(r=>r.json());
+  const fail=msg=>{scBusy(out,'',saRun);out.querySelector('.scbusy b').textContent='The analysis didn’t finish this time.';out.querySelector('.scbusy span').textContent=msg;};
+  try{
+    let r;
+    try{r=await ask();if(r.error)throw new Error(r.error);}
+    catch(e){if(run!==saSeq)return;if(/screenshot|API key/i.test(e.message||'')){fail(e.message);return;}await new Promise(z=>setTimeout(z,3000));r=await ask();}
+    if(run!==saSeq)return;
+    if(r.error||!r.advisor)fail(r.error||'The free AI is busy right now. Wait a few seconds and press Try again.');
+    else saDraw(r.advisor);
+  }catch(e){if(run===saSeq)fail('Network or AI hiccup. Press Try again.');}
+  finally{clearInterval(tm);if(run===saSeq){go.disabled=false;go.textContent='Analyse my store';}}
+}
+const SA_SPEED={fast:['clean','🚀 Fast orders'],medium:['amber','Medium'],slow:['red','Slow'],untested:['amber','New niche'],unknown:['amber','No data']};
+const saMoney=v=>v==null?'—':'$'+(+v).toFixed(v>=100?0:2).replace(/\.00$/,'');
+const saNum=n=>n==null?'—':n>=1000?(n/1000).toFixed(n>=10000?0:1)+'k':String(n);
+function saDraw(a){
+  const S=a.store||{},O=a.own,ideas=a.ideas||[];
+  const fast=ideas.filter(i=>i.speed==='fast').length;
+  const vals={};
+  const card=(i,n)=>{
+    const d=i.data||{},sp=SA_SPEED[i.speed]||SA_SPEED.unknown;
+    vals['t'+n]=i.title||'';vals['g'+n]=(i.tags||[]).join(', ');
+    return `<section class="card pad saidea">
+      <div class="sahead"><span class="sarank">${n+1}</span><div class="sat"><b>${esc(i.product)}</b><span class="muted">Etsy search: “${esc(i.query)}”${i.angle?` · ${esc(i.angle)}`:''}</span></div>
+        <span class="pvpill ${sp[0]}">${sp[1]}</span><div class="sascore" title="Demand vs competition score"><b>${i.score}</b><small>/100</small></div></div>
+      ${i.data?`<div class="sastats">
+        <div><span>Demand</span><b>${esc(d.demand_label||'—')}</b><small>${(+d.demand||0).toFixed(2)} fav/day (top 10)</small></div>
+        <div><span>Competition</span><b>${esc(d.competition_label||'—')}</b><small>${saNum(d.total)} listings</small></div>
+        <div><span>New listings taking off</span><b>${d.new_winners??'—'}</b><small>&lt;4 months old, 10+ fav</small></div>
+        <div><span>Best sellers’ price</span><b>${saMoney(d.price_mid)}</b><small>${saMoney(d.price_low)} – ${saMoney(d.price_high)}</small></div>
+      </div>${i.confidence==='low'?'<p class="hint" style="margin:8px 0 0">ⓘ Few exact matches on Etsy for this search, so the numbers are a rough guide (score capped).</p>':''}`:'<p class="hint">Etsy data wasn’t available for this idea.</p>'}
+      ${i.why?`<p class="sawhy">${esc(i.why)}</p>`:''}
+      ${i.stand_out?`<p class="sawhy"><b>How to stand out:</b> ${esc(i.stand_out)}</p>`:''}
+      ${i.price?`<p class="sawhy"><b>Suggested price:</b> ${esc(i.price)}</p>`:''}
+      ${i.title?`<div class="scfld"><div class="h"><b>Title to start with</b><span class="counter">${i.title.length}/140</span><button class="btn ghost sm" data-cp="t${n}">Copy</button></div><div class="new">${esc(i.title)}</div></div>`:''}
+      ${(i.tags||[]).length?`<div class="scfld"><div class="h"><b>Tags to start with</b><button class="btn ghost sm" data-cp="g${n}">Copy</button></div><div class="chips">${i.tags.map(t=>`<span class="chip static">${esc(t)}</span>`).join('')}</div></div>`:''}
+      ${(d.top||[]).length?`<div class="sugt" style="margin-top:12px">Selling well right now</div><div class="satop">${d.top.map(x=>`<a href="${esc(x.url)}" target="_blank" rel="noopener"><div class="im" ${x.image?`style="background-image:url('${esc(x.image)}')"`:''}></div>
+        <div class="bd"><b>${esc(x.title)}</b><span>♥ ${saNum(x.fav)} in ${x.age} days · ${esc(x.cur==='USD'?saMoney(x.price):x.price+' '+x.cur)}</span>${x.shop?`<span>${esc(x.shop)}${x.shop_sales!=null?` · ${saNum(x.shop_sales)} sales`:''}</span>`:''}</div></a>`).join('')}</div>`:''}
+    </section>`;
+  };
+  const P={high:['red','High'],medium:['amber','Medium'],low:['clean','Low']};
+  $('#saout').innerHTML=`<div class="stack">
+    <section class="card pad"><div class="chead"><span class="lbl">Your store</span>${O?`<a class="counter" href="${esc(O.url)}" target="_blank" rel="noopener">${esc(O.name)} ↗</a>`:''}</div>
+      <div class="sastore">
+        <div><span>Niche</span><b>${esc(S.niche||'—')}</b></div>
+        <div><span>Style</span><b>${esc(S.style||'—')}</b></div>
+        <div><span>Buyers</span><b>${esc(S.buyers||'—')}</b></div>
+        <div><span>Price range</span><b>${esc(S.price_range||'—')}</b></div>
+        ${O?`<div><span>Shop (live Etsy data)</span><b>${saNum(O.sales)} sales · ${saNum(O.reviews)} reviews${O.rating?` · ★ ${(+O.rating).toFixed(2)}`:''} · ${O.active} listings</b></div>`:S.sales_visible?`<div><span>Sales</span><b>${esc(S.sales_visible)}</b></div>`:''}
+      </div>
+      ${(S.strengths||[]).length||(S.weaknesses||[]).length?`<div class="scgrid2" style="margin-top:12px">
+        <div><div class="sugt">Strengths</div><ul class="tips">${(S.strengths||[]).map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>
+        <div><div class="sugt">Weak spots</div><ul class="tips">${(S.weaknesses||[]).map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div></div>`:''}
+    </section>
+    ${a.summary?`<div class="banner ok"><div><div class="bh">${fast?`🚀 ${fast} product${fast>1?'s':''} with fast-order potential for your store`:'Your best next products'}</div><div style="font-size:13.5px">${esc(a.summary)}</div></div></div>`:''}
+    <div class="chead" style="margin:4px 2px -4px"><span class="lbl">What to list next<span class="n">${ideas.length}</span></span><span class="counter">Ranked by live Etsy data, ${esc(a.date||'')}</span></div>
+    ${ideas.map(card).join('')}
+    ${(a.store_fixes||[]).length?`<section class="card pad"><div class="chead"><span class="lbl">Fix your store</span></div>
+      <ol class="scplan">${a.store_fixes.map(x=>{const p=P[x.priority]||P.medium;return `<li><span class="pvpill ${p[0]}">${p[1]}</span><div><b>${esc(x.fix)}</b><span>${esc(x.why||'')}</span></div></li>`;}).join('')}</ol></section>`:''}
+    ${(a.calendar||[]).length?`<section class="card pad"><div class="chead"><span class="lbl">Etsy calendar for your store</span><span class="counter">List 6–8 weeks before each date</span></div>
+      <div class="scform">${a.calendar.map(x=>`<div><span class="pvpill amber">${esc(x.when)}</span><div><b>${esc(x.event)}</b><span>${esc(x.what_to_list||'')}</span></div></div>`).join('')}</div></section>`:''}
+    ${(a.avoid||[]).length?`<section class="card pad"><div class="chead"><span class="lbl">Better to avoid</span></div><ul class="pviss">${a.avoid.map(x=>`<li class="amber"><span class="pol">Avoid</span><b>${esc(x.product)}</b> — ${esc(x.why||'')}</li>`).join('')}</ul></section>`:''}
+    <p class="muted" style="font-size:12px;margin:0 2px"><b>How it’s ranked:</b> Etsy doesn’t publish sales per listing, so demand = favourites per day of the top matching listings plus new listings already taking off; competition = how many listings show up for that search. The score (0–100) weighs demand against competition and is worked out in code from live Etsy API data, not guessed by AI. It shows where buyers are active, not a promise of sales.</p>
+  </div>`;
+  $('#saout').querySelectorAll('[data-cp]').forEach(b=>b.onclick=async()=>{const ok=await copyText(vals[b.dataset.cp]);const o=b.textContent;b.textContent=ok?'Copied ✓':'Copy failed';setTimeout(()=>b.textContent=o,1400);});
+  $('#saout').scrollIntoView({behavior:'smooth',block:'start'});
 }
 function crDraw(c,shots){
   const flags=(c.safety&&c.safety.ip_flags)||[],props=flags.filter(f=>f.kind==='prop'),bad=flags.filter(f=>f.kind!=='prop');
