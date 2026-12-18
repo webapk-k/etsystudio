@@ -1231,26 +1231,52 @@ function scan_advisor(object $client, array $in, string $provider, string $etsyK
     $sys1 = "You are a top Etsy growth consultant. Today is {$today}. You read a seller's Etsy shop from screenshots and work out "
           . "exactly what the shop sells and who buys from it, then list related products the SAME buyers also search for on Etsy.\n"
           . "Rules: read only what is visible (product titles, photos, prices, sales count, reviews, sections, banner). Never invent numbers. "
-          . "Ideas must fit the shop's skills/materials/style (things this seller could realistically make or source the same way), "
-          . "be specific products (not categories), and NEVER involve brands, characters, team names or celebrities (Etsy IP policy). "
-          . "Mix: products that extend the bestsellers, gift/occasion versions for the next 1-3 months of the Etsy calendar, and 2-3 fresh trend ideas.";
+          . "STAY INSIDE THIS STORE'S NICHE. Every idea must be the SAME kind of product this store already sells (same product type, "
+          . "same material/craft, same style, same buyers) — a new design, subject, size, set, personalised or seasonal VERSION of it. "
+          . "Example: a ceramic animal figurine shop → 'ceramic axolotl figurine', 'ceramic bunny figurine set', not 'valentines gift', "
+          . "'pet name sign' or 'necklace'. A candle shop → candle ideas only. Never suggest a different product category, a generic gift "
+          . "search, or something needing a craft the shop doesn't show. Seasonal ideas = the store's own product in a seasonal version. "
+          . "Specific products only; NEVER brands, characters, team names or celebrities (Etsy IP policy). "
+          . "Mix: extend the bestsellers (most ideas), seasonal versions for the next 1-3 months of the Etsy calendar, sets/bundles, personalised versions.";
     $u1 = "SELLER NOTES: " . ($notes !== '' ? $notes : '(none)')
         . ($own ? "\nREAL SHOP DATA (Etsy API): " . json_encode(array_diff_key($own, ['top' => 1]) + ['most_favourited_listings' => array_map(fn($r) => $r['title'] . ' (' . $r['fav'] . ' fav)', array_slice($own['top'], 0, 10))], JSON_UNESCAPED_UNICODE) : '')
         . "\n\nReturn ONLY this JSON:\n"
-        . '{"store":{"name":string,"niche":string,"products_seen":[string],"style":string,"buyers":string,"price_range":string,"sales_visible":string,"strengths":[string],"weaknesses":[string]},'
-        . '"ideas":[{"query":"2-4 word Etsy search buyers type, lowercase, MUST name the product type itself (e.g. ceramic bear figurine, not mothers day gift)","product":"the exact product to make","angle":"extend bestseller|seasonal|trend|bundle|personalised"}] (10 ideas, all different searches)}';
+        . '{"store":{"name":string,"niche":string,"niche_products":[1-6 single lowercase nouns = the product TYPES this store sells, e.g. "figurine","miniature","statue"],"niche_materials":[1-5 single lowercase words = materials/crafts, e.g. "ceramic","porcelain"],"products_seen":[string],"style":string,"buyers":string,"price_range":string,"sales_visible":string,"strengths":[string],"weaknesses":[string]},'
+        . '"ideas":[{"query":"2-4 word Etsy search buyers type, lowercase, MUST contain one of niche_products (e.g. ceramic bear figurine, not mothers day gift)","product":"the exact product to make","angle":"extend bestseller|seasonal|trend|bundle|personalised"}] (14 ideas, all different searches, all inside the niche)}';
     if ($provider !== 'anthropic') { $u1 .= "\nReturn ONLY the raw JSON, no code fences."; }
     $r1 = scan_ask($client, $sys1, $u1, ['max_tokens' => 4000, 'parts' => $parts],
                    fn($j) => is_array($j['store'] ?? null) && count((array) ($j['ideas'] ?? [])) >= 3, 'advisor-read');
     $store = (array) $r1['store'];
-    $ideas = [];
+    $stem  = fn($w) => mb_strlen($w) > 3 ? preg_replace(['~ies$~u', '~(?<!s)s$~u'], ['y', ''], $w) : $w;   // figurines = figurine, puppies = puppy
+    $words = fn(string $t) => array_map($stem, preg_split('~[^\p{L}\p{N}]+~u', mb_strtolower($t), -1, PREG_SPLIT_NO_EMPTY));
+    $nicheWords = function ($list) use ($stem) {
+        $out = [];
+        foreach ((array) $list as $w) { foreach (preg_split('~[^\p{L}]+~u', mb_strtolower((string) $w), -1, PREG_SPLIT_NO_EMPTY) as $x) { if (mb_strlen($x) > 2) { $out[] = $stem($x); } } }
+        return array_values(array_unique($out));
+    };
+    $nicheP = $nicheWords($store['niche_products'] ?? []);
+    $nicheM = $nicheWords($store['niche_materials'] ?? []);
+    if (!$nicheP) {   // fallback: the most common product words in what the store sells
+        $cnt = [];
+        foreach (array_merge((array) ($store['products_seen'] ?? []), array_column($own['top'] ?? [], 'title')) as $t) {
+            foreach (array_unique($words((string) $t)) as $w) { if (mb_strlen($w) > 3) { $cnt[$w] = ($cnt[$w] ?? 0) + 1; } }
+        }
+        arsort($cnt);
+        $nicheP = array_slice(array_keys(array_filter($cnt, fn($c) => $c >= 3)), 0, 4);
+    }
+    $store['niche_products'] = $nicheP; $store['niche_materials'] = $nicheM;
+    $inNiche = fn(string $t) => !$nicheP || (bool) array_intersect($nicheP, $words($t));
+    $ideas = []; $outside = [];
     foreach ((array) $r1['ideas'] as $i) {
         $q = trim(mb_strtolower(preg_replace('~[^\p{L}\p{N} \'&-]+~u', ' ', (string) ($i['query'] ?? ''))));
         $q = trim(preg_replace('~\s+~', ' ', $q));
         if ($q === '' || isset($ideas[$q]) || scan_ip_word($q . ' ' . ($i['product'] ?? ''))) { continue; }
-        $ideas[$q] = ['query' => $q, 'product' => mb_substr(trim((string) ($i['product'] ?? $q)), 0, 120), 'angle' => (string) ($i['angle'] ?? '')];
+        $row = ['query' => $q, 'product' => mb_substr(trim((string) ($i['product'] ?? $q)), 0, 120), 'angle' => (string) ($i['angle'] ?? '')];
+        if ($inNiche($q)) { $ideas[$q] = $row; } else { $outside[$q] = $row; }   // generic searches ("valentines gift") are dropped
         if (count($ideas) >= 10) { break; }
     }
+    if (count($ideas) < 4) { $ideas += array_slice($outside, 0, 4 - count($ideas), true); }   // never leave the seller with nothing
+    $store['ideas_dropped'] = array_values(array_map(fn($r) => $r['query'], array_diff_key($outside, $ideas)));
     if (!$ideas) { throw new RuntimeException('The AI was busy and sent an incomplete answer. Please try again.'); }
 
     // ---- 2. live Etsy demand for every idea ----
@@ -1258,6 +1284,7 @@ function scan_advisor(object $client, array $in, string $provider, string $etsyK
     foreach ($ideas as $q => $i) { $paths[$q] = '/application/listings/active?limit=50&keywords=' . rawurlencode($q); }
     $res = scan_etsy_multi($etsyKey, array_values($paths));
     $now = time(); $shopIds = [];
+    $vintageStore = (bool) preg_match('~\bvintage\b~i', json_encode($store) . ' ' . $notes);
     $digitalStore = (bool) preg_match('~\b(pdf|svg|digital|printable|download|pattern|template|stl|png)\b~i', json_encode($store) . ' ' . $notes);
     foreach ($ideas as $q => &$i) {
         $j = $res[$paths[$q]] ?? null;
@@ -1268,17 +1295,19 @@ function scan_advisor(object $client, array $in, string $provider, string $etsyK
             $ls[] = ['id' => (int) $l['listing_id'], 'title' => html_entity_decode((string) $l['title'], ENT_QUOTES), 'url' => strtok((string) $l['url'], '?'),
                      'fav' => (int) $l['num_favorers'], 'views' => (int) ($l['views'] ?? 0), 'age' => (int) round($age), 'fpd' => $l['num_favorers'] / $age,
                      'vpd' => ($l['views'] ?? 0) / $age, 'price' => round(($l['price']['amount'] ?? 0) / max(1, $l['price']['divisor'] ?? 100), 2),
-                     'cur' => (string) ($l['price']['currency_code'] ?? ''), 'shop_id' => (int) $l['shop_id'], 'digital' => ($l['listing_type'] ?? '') === 'download'];
+                     'cur' => (string) ($l['price']['currency_code'] ?? ''), 'shop_id' => (int) $l['shop_id'], 'digital' => ($l['listing_type'] ?? '') === 'download',
+                     'vintage' => !$vintageStore && preg_match('~^(before_|19[0-9]0s|19[0-9]0_|200[0-6])~', (string) ($l['when_made'] ?? ''))];
         }
+        // brand / character items and vintage resale are not something this seller can list: leave them out
+        $ls = array_values(array_filter($ls, fn($x) => !scan_ip_word($x['title']) && !$x['vintage']));
         $phys = array_values(array_filter($ls, fn($x) => !$x['digital']));   // compare physical with physical (PDF/SVG patterns are another market)
         if ($digitalStore === false && count($phys) >= 5) { $ls = $phys; }
         // only listings that really are this product count (Etsy search also returns loose matches)
-        $stem = fn($w) => mb_strlen($w) > 3 ? preg_replace(['~ies$~u', '~(?<!s)s$~u'], ['y', ''], $w) : $w;   // figurines = figurine, puppies = puppy
         $qw = array_values(array_unique(array_map($stem, array_filter(preg_split('~[^\p{L}\p{N}]+~u', $q), fn($w) => mb_strlen($w) > 2 && !in_array($w, ['and', 'for', 'the', 'with', 'set', 'gift', 'gifts', 'cute', 'tiny', 'mini', 'small', 'handmade'], true)))));
         $need = max(1, (int) ceil(count($qw) * 0.6));
-        $rel = array_values(array_filter($ls, function ($x) use ($qw, $need, $stem) {
-            $tw = array_map($stem, preg_split('~[^\p{L}\p{N}]+~u', mb_strtolower($x['title'])));
-            return count(array_intersect($qw, $tw)) >= $need;
+        $rel = array_values(array_filter($ls, function ($x) use ($qw, $need, $words, $nicheP) {
+            $tw = $words($x['title']);
+            return count(array_intersect($qw, $tw)) >= $need && (!$nicheP || array_intersect($nicheP, $tw));   // same product AND same niche
         }));
         $i['relevant'] = count($rel) . '/' . count($ls);
         $i['confidence'] = count($rel) >= 5 ? 'ok' : 'low';   // too few real matches: the numbers are only a rough guide
@@ -1348,7 +1377,8 @@ function scan_advisor(object $client, array $in, string $provider, string $etsyK
         'top_sellers' => array_map(fn($x) => $x['title'] . ' — ' . $x['fav'] . ' fav in ' . $x['age'] . ' days' . ($x['shop_sales'] !== null ? ', shop ' . $x['shop_sales'] . ' sales' : ''), $i['data']['top'] ?? [])], $ranked);
     $sys2 = "You are a top Etsy growth consultant. Today is {$today}. You get a seller's store profile and LIVE Etsy data for product ideas, "
           . "already ranked by a demand-vs-competition score. Explain the data honestly and make it actionable. Rules: keep the given ranking; "
-          . "cite the real numbers; never promise sales; no brands/characters/celebrities; plain, short sentences for a non-expert seller.";
+          . "cite the real numbers; never promise sales; no brands/characters/celebrities; plain, short sentences for a non-expert seller. "
+          . "Everything you suggest (titles, tags, calendar, fixes) must stay inside THIS store's niche and product types — never another product category.";
     $u2 = "STORE: " . json_encode($store, JSON_UNESCAPED_UNICODE) . ($own ? "\nSHOP STATS: {$own['sales']} sales, {$own['reviews']} reviews, {$own['active']} active listings." : '')
         . "\n\nIDEAS WITH LIVE ETSY DATA (ranked):\n" . json_encode($table, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
         . "\n\nReturn ONLY this JSON:\n"
