@@ -178,7 +178,8 @@ try {
     }
 
     /* ---- server-side validation against Etsy hard limits ---- */
-    $listing['title'] = els_fix_title((string) ($listing['title'] ?? ''));
+    // one spelling in the title (Etsy flags mixes like "Personalized … Customised"): UK shoppers only → UK, else US
+    $listing['title'] = els_fix_title(els_title_spelling((string) ($listing['title'] ?? ''), $market === 'uk'));
     $listing['tags'] = els_fix_tags((array) ($listing['tags'] ?? []), (array) ($listing['suggestions']['extra_keywords'] ?? []));
     $warnings = validate_listing($listing);
 
@@ -232,6 +233,23 @@ function els_is_junk_name(string $n): bool {
     // A real product name has at least two meaningful words.
     $w = preg_split('~\s+~', trim(preg_replace('~[^\p{L}\p{N}\s]+~u', ' ', $n)), -1, PREG_SPLIT_NO_EMPTY);
     return count($w) < 2;
+}
+
+/** One spelling in a title: every US/UK pair turned to the chosen side, keeping capitals. */
+function els_title_spelling(string $t, bool $uk): string {
+    $pairs = ['personalized' => 'personalised', 'personalization' => 'personalisation', 'customized' => 'customised', 'customize' => 'customise',
+              'color' => 'colour', 'colors' => 'colours', 'colorful' => 'colourful', 'favorite' => 'favourite', 'favorites' => 'favourites',
+              'organizer' => 'organiser', 'organizers' => 'organisers', 'jewelry' => 'jewellery', 'gray' => 'grey', 'center' => 'centre',
+              'centerpiece' => 'centrepiece', 'mom' => 'mum', 'moms' => 'mums', 'theater' => 'theatre', 'watercolor' => 'watercolour',
+              'catalog' => 'catalogue', 'aluminum' => 'aluminium', 'pajamas' => 'pyjamas', 'mustache' => 'moustache', 'cozy' => 'cosy'];
+    $map = $uk ? $pairs : array_flip($pairs);
+    return preg_replace_callback('~\p{L}+~u', function ($m) use ($map) {
+        $w = $m[0]; $l = mb_strtolower($w);
+        if (!isset($map[$l])) { return $w; }
+        $o = $map[$l];
+        if ($w === mb_strtoupper($w) && mb_strlen($w) > 1) { return mb_strtoupper($o); }
+        return $w[0] === mb_strtoupper($w[0]) ? mb_strtoupper(mb_substr($o, 0, 1)) . mb_substr($o, 1) : $o;
+    }, $t);
 }
 
 /** Keep the title to <=14 words / <=140 chars by dropping trailing ", " phrases (the primary keyword leads). */

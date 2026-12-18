@@ -2676,7 +2676,10 @@ function scDraw(r){
 function scSeo(title,tags,kw){
   const t=title||'',lc=t.toLowerCase(),k=(kw||'').toLowerCase().trim(),out=[];
   const ok=(c,txt)=>out.push([c?'ok':'bad',txt]);
-  ok(t.length>=110&&t.length<=140,`Title ${t.length}/140 characters (best: 110–140)`);
+  const tw=(t.trim().split(/\s+/).filter(w=>/[a-z0-9]/i.test(w))).length;
+  ok(tw<=14&&t.length<=140,`Title ${tw} words · ${t.length}/140 (Etsy: 14 words or fewer)`);
+  const mixUs=/\b(personalized|customized|color|colorful|favorite|organizer|jewelry|gray|center|mom|watercolor)\b/i.test(t),mixUk=/\b(personalised|customised|colour|colourful|favourite|organiser|jewellery|grey|centre|mum|watercolour)\b/i.test(t);
+  ok(!(mixUs&&mixUk),'One spelling in the title (no US/UK mix)');
   if(k)ok(lc.indexOf(k)>=0&&lc.indexOf(k)<40,`Main keyword “${kw}” in the first 40 characters`);
   const words=lc.match(/[a-z]{3,}/g)||[],c={};words.forEach(w=>c[w]=(c[w]||0)+1);
   ok(!Object.keys(c).some(w=>c[w]>2&&!['and','for','the','with'].includes(w)),'No word repeated more than twice');
@@ -2704,7 +2707,8 @@ const scPill=s=>{const t=SC_ST[s]||['amber',s||'?'];return `<span class="pvpill 
 function scInstant(L){
   const tags=L.tags||[],imgs=L.images||[],t=L.title||'',d=L.description||'',out=[];
   const add=(s,txt)=>out.push(`<li class="${s}"><i>${s==='ok'?'✓':s==='warn'?'!':'✕'}</i>${txt}</li>`);
-  add(t.length<=140?(t.length<60?'warn':'ok'):'bad',`Title is <b>${t.length}/140</b> characters${t.length<60?' — short, room for more buyer keywords':''}.`);
+  const tw=(t.trim().split(/\s+/).filter(w=>/[a-z0-9]/i.test(w))).length;
+  add(t.length<=140&&tw<=14?(tw<5?'warn':'ok'):'bad',`Title is <b>${tw} words</b>, ${t.length}/140 characters${tw>14?' — Etsy suggests 14 words or fewer':tw<5?' — very short, add what it is made of or who it is for':''}.`);
   const cnt={};(t.toLowerCase().match(/[a-z]{3,}/g)||[]).forEach(w=>cnt[w]=(cnt[w]||0)+1);const rep=Object.keys(cnt).filter(w=>cnt[w]>=3&&!['and','for','the','with'].includes(w));
   if(rep.length)add('warn',`Title repeats <b>${esc(rep.join(', '))}</b> 3+ times (looks like keyword stuffing).`);
   add(tags.length===13?'ok':'bad',`<b>${tags.length}/13</b> tags used${tags.length<13?` — ${13-tags.length} free slot${13-tags.length>1?'s':''} wasted`:''}.`);

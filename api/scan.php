@@ -309,11 +309,12 @@ straight into Etsy, plus a clear action plan. Rules:
   * seo.primary_keyword: the 2-4 word phrase most buyers would type to find exactly this item (no brand).
   * seo.keywords: 8-12 long-tail buyer search phrases for this item, each a different angle — item type,
     material, style/aesthetic, colour, occasion, recipient, use/room, size/set. Real phrasing buyers type.
-- Title (Etsy SEO): 110-140 characters, in Title Case. It must READ like a product name, not a keyword list:
-  first a clear descriptive name of the item that contains the primary_keyword within the first 40 characters
-  (material + item + key detail, e.g. "Polymer Clay Otter Paintbrush Rest Set of 3"), then 2-3 more keyword
-  phrases that add new meaning (use, style, recipient/occasion), separated by commas. No word more than twice,
-  no ALL CAPS, no emoji, no brand.
+- Title (Etsy's own guidance): 14 WORDS OR FEWER (count them), about 60-120 characters, Title Case, US spelling only
+  (never mix "Personalized" with "Customised" — UK spellings go in the tags). Easy to understand and clearly says
+  what the item is: first a clear descriptive name containing the primary_keyword within the first 40 characters
+  (material + item + key detail, e.g. "Polymer Clay Otter Paintbrush Rest Set of 3"), then at most 1-2 short phrases
+  (use, recipient or occasion), separated by commas. Not a keyword list. No word more than twice, no ALL CAPS,
+  no emoji, no brand.
 - Tags (Etsy SEO): give 16 candidate tags, best first (the 13 best valid ones are used). Each 2-4 words and HARD max 20 characters (count them) — aim for 14-20 characters to use the space.
   Include the primary_keyword and the best keywords; every tag a DIFFERENT search (no near-duplicates such as
   singular/plural or the same words reordered). Mix: item type, material, style, occasion, recipient, use, colour.
@@ -410,7 +411,8 @@ function scan_polish(array $fx, array $banned): array {
         if ($i > 0 && array_filter($tmp, fn($x) => $x > 2)) { continue; }
         $cnt = $tmp; $keep[] = $sg;
     }
-    $title = implode(', ', $keep);
+    // one spelling in the title (US, Etsy's biggest market; UK spellings go in tags) and Etsy's 14 words or fewer
+    $title = scan_title_fit(implode(', ', array_map('scan_title_us', $keep)));
     if (mb_strlen($title) > 140) { $title = rtrim(mb_substr($title, 0, 140 - 1)); $title = preg_replace('~\s+\S*$~u', '', $title) ?: $title; }
     // tags: clean, ≤20 chars, multi-word, no near-duplicates (plural / reordered words); top up from the keyword research
     $sig = function (string $t): string {   // "gifts for her" == "gift for her"; word order ignored
@@ -469,12 +471,12 @@ function scan_polish(array $fx, array $banned): array {
     $desc = trim(preg_replace("~\n{3,}~", "\n\n", preg_replace('~[ \t]{2,}~', ' ', $scrub((string) ($fx['description'] ?? '')))));
     $mats = array_values(array_filter(array_map(fn($m) => $tidy($scrub((string) $m)), (array) ($fx['materials'] ?? []))));
 
-    // short title (< 110): top it up with researched keywords that add NEW words, never over 140 or a word 3×
-    if (mb_strlen($title) < 110) {
+    // very short title (< 8 words): add ONE or two researched phrases with new words — never past 14 words / 120 chars
+    if (scan_title_words($title) < 8) {
         $words = fn(string $s) => preg_split('~[^\p{L}\p{N}]+~u', mb_strtolower($s), -1, PREG_SPLIT_NO_EMPTY);
         foreach (array_merge((array) ($seo['keywords'] ?? []), $tags) as $k) {
-            $k = $tidy($scrub((string) $k));
-            if (mb_strlen($title) >= 110) { break; }
+            $k = scan_title_us($tidy($scrub((string) $k)));
+            if (scan_title_words($title) >= 8) { break; }
             if ($k === '') { continue; }
             $stem = fn($w) => mb_strlen($w) > 3 ? preg_replace('~(?<!s)s$~u', '', $w) : $w;   // figurine = figurines
             $have = array_count_values(array_map($stem, $words($title)));
@@ -482,7 +484,7 @@ function scan_polish(array $fx, array $banned): array {
             $new  = array_filter($sig, fn($w) => empty($have[$stem($w)]));
             if (!$new || count($new) * 2 < count($sig) || array_filter($sig, fn($w) => ($have[$stem($w)] ?? 0) >= 2)) { continue; }
             $add = implode(' ', array_map(fn($w) => in_array($w, $small, true) ? $w : mb_strtoupper(mb_substr($w, 0, 1)) . mb_substr($w, 1), preg_split('~\s+~u', $k)));
-            if (mb_strlen($title) + 2 + mb_strlen($add) <= 140) { $title .= ', ' . $add; }
+            if (mb_strlen($title) + 2 + mb_strlen($add) <= 120 && scan_title_words($title . ' ' . $add) <= 14) { $title .= ', ' . $add; }
         }
     }
     $fx['title'] = $title;
@@ -572,9 +574,11 @@ SAFETY (Etsy policies — apply the full ETSY RULEBOOK at the end)
 SEO (do keyword research FIRST, then write from it)
 - seo.primary_keyword: the 2-4 word phrase most buyers would type for exactly this item. seo.keywords: 8-12 long-tail
   buyer phrases, each a different angle (item type, material, style, colour, occasion, recipient, use, size/set).
-- Title: 110-140 characters, Title Case, US spelling. It must READ like a product name: first a descriptive name
-  containing the primary_keyword within the first 40 characters (material + item + key detail), then 2-3 keyword
-  phrases that add new meaning, separated by commas. No word more than twice, no ALL CAPS, no emoji, no brand.
+- Title (Etsy's own guidance): 14 WORDS OR FEWER (count them), about 60-120 characters, Title Case, US spelling only
+  (never mix US and UK spellings in one title — UK spellings go in the tags). Easy to understand and clearly says
+  what the item is: a descriptive name containing the primary_keyword within the first 40 characters (material +
+  item + key detail), then at most 1-2 short phrases (use, recipient, occasion), separated by commas. Not a keyword
+  list. No word more than twice, no ALL CAPS, no emoji, no brand.
 - Tags: 16 candidates, best first (the best 13 valid are used). Each 2-4 words, HARD max 20 characters, lowercase,
   natural buyer phrasing, factually true, every tag a different search (no plural/reordered duplicates). Where a key
   word differs in UK English (personalised, colour, mum, jewellery, favourite, grey, organiser, centre…), add 1-3
@@ -618,7 +622,7 @@ SYS;
         $fixUser = "This Etsy listing failed these checks:\n- " . implode("\n- ", $fails)
                  . "\n\nCURRENT:\n" . json_encode(['primary_keyword' => $c['seo']['primary_keyword'] ?? '', 'keywords' => $c['seo']['keywords'] ?? [],
                        'title' => $c['title'], 'tags' => $c['tags'], 'alt_texts' => $c['alt_texts'], 'product' => $c['product'] ?? []], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
-                 . "\n\nFix ONLY what failed, keep everything else. Rules: title 110-140 chars, Title Case, primary keyword in the first 40 chars, "
+                 . "\n\nFix ONLY what failed, keep everything else. Rules: title 14 words or fewer, max 120 chars, US spelling only, Title Case, primary keyword in the first 40 chars, "
                  . "reads like a product name; 16 tag candidates, each 2-4 words and max 20 chars, lowercase, no duplicates, include 1-2 UK-spelling tags "
                  . "where a word differs; alt_texts exactly {$n}, each 80-250 chars." . ($banned ? ' Never use: ' . implode(', ', $banned) . '.' : '')
                  . "\nReturn ONLY JSON: {\"title\":string,\"tags\":[16 strings],\"alt_texts\":[{$n} strings],\"uk_variants\":[string]}"
@@ -724,6 +728,31 @@ function scan_create_policy(array $c, string $notes): array {
     return array_values($out);
 }
 
+/** Words as Etsy counts them in a title ("Set of 3" = 3 words; punctuation-only bits don't count). */
+function scan_title_words(string $t): int {
+    return count(array_filter(preg_split('~\s+~u', trim($t)), fn($w) => preg_match('~[\p{L}\p{N}]~u', $w)));
+}
+/** ≤14 words: drop trailing comma-phrases first; if one phrase is still too long, cut it at 14 words. */
+function scan_title_fit(string $t): string {
+    $parts = array_values(array_filter(array_map('trim', preg_split('~\s*,\s*~u', $t)), 'strlen'));
+    while (count($parts) > 1 && (scan_title_words(implode(' ', $parts)) > 14 || mb_strlen(implode(', ', $parts)) > 140)) { array_pop($parts); }
+    $t = implode(', ', $parts);
+    if (scan_title_words($t) > 14) { $t = implode(' ', array_slice(preg_split('~\s+~u', $t), 0, 14)); }
+    return rtrim($t, " ,&-–");
+}
+/** UK → US spelling, keeping the word's capitalisation (titles use one spelling; UK goes in tags). */
+function scan_title_us(string $t): string {
+    static $uk2us = null;
+    if ($uk2us === null) { $uk2us = []; foreach (scan_us2uk() as $us => $uk) { if (!str_contains($uk, ' ') && !str_contains($us, ' ')) { $uk2us[$uk] = $us; } } }
+    return preg_replace_callback('~\p{L}+~u', function ($m) use ($uk2us) {
+        $w = $m[0]; $l = mb_strtolower($w);
+        if (!isset($uk2us[$l])) { return $w; }
+        $us = $uk2us[$l];
+        if ($w === mb_strtoupper($w) && mb_strlen($w) > 1) { return mb_strtoupper($us); }
+        return $w[0] === mb_strtoupper($w[0]) ? mb_strtoupper(mb_substr($us, 0, 1)) . mb_substr($us, 1) : $us;
+    }, $t);
+}
+
 /** Alt texts: one per photo, flagged terms removed, ≤250 chars. */
 function scan_alts(array $alts, array $banned, int $n): array {
     $out = [];
@@ -749,7 +778,8 @@ function scan_checks(array $c, int $n): array {
     $alts = (array) ($c['alt_texts'] ?? []);
     $altOk = count(array_filter($alts, fn($a) => mb_strlen($a) >= 60 && mb_strlen($a) <= 250)) === $n;
     return [
-        ['Title length 110–140', mb_strlen($t) >= 110 && mb_strlen($t) <= 140, mb_strlen($t) . '/140'],
+        ['Title 14 words or fewer (Etsy guidance)', scan_title_words($t) <= 14 && mb_strlen($t) <= 140 && scan_title_words($t) >= 5, scan_title_words($t) . ' words · ' . mb_strlen($t) . '/140'],
+        ['One spelling in the title (no US/UK mix)', !(scan_uk_status($t)['us'] && scan_uk_status($t)['uk']), ''],
         ['Main keyword in the first 40 characters', $pos !== false && $pos < 40, $pk !== '' ? '“' . $pk . '”' : 'no keyword'],
         ['No word repeated more than twice', !array_filter($words, fn($c) => $c > 2), ''],
         ['13/13 tags', count($tags) === 13, count($tags) . '/13'],
@@ -887,7 +917,8 @@ function scan_audit(object $client, array $in, string $provider): array {
     $system = <<<'SYS'
 You are a meticulous Etsy listing auditor (SEO + listing quality + Etsy's photo guidelines). Audit EVERY part of
 one listing and give a concrete fix for every problem. Ground truth you know:
-- Title: max 140 chars; the main buyer search phrase in the first ~40 chars; readable, not a keyword pile; no word
+- Title: 14 words or fewer (Etsy's guidance) and max 140 chars; one spelling (no US/UK mix); the main buyer search
+  phrase in the first ~40 chars; readable, not a keyword pile; no word
   repeated 3+ times; no ALL CAPS; no brands.
 - Tags: 13 allowed, each max 20 chars. Good tags are multi-word phrases real buyers type, relevant to THIS item,
   not repeating each other, covering: item type, material, style, occasion, recipient, use. Weak = single generic
@@ -1401,7 +1432,7 @@ function scan_advisor(object $client, array $in, string $provider, string $etsyK
         . "\n\nIDEAS WITH LIVE ETSY DATA (ranked):\n" . json_encode($table, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
         . "\n\nReturn ONLY this JSON:\n"
         . '{"summary":"3-4 sentences: what this store is, its best direction, what to list first",'
-        . '"picks":[{"query":string (same as input),"why":"why it fits THIS store + what the data shows","stand_out":"how to make it different from the top sellers","price":"suggested price range in USD","title":"ready Etsy title 100-140 chars, no brands","tags":[5 strings, max 20 chars]}] (one per idea, same order),'
+        . '"picks":[{"query":string (same as input),"why":"why it fits THIS store + what the data shows","stand_out":"how to make it different from the top sellers","price":"suggested price range in USD","title":"ready Etsy title, 14 words or fewer, US spelling, no brands","tags":[5 strings, max 20 chars]}] (one per idea, same order),'
         . '"store_fixes":[{"fix":string,"why":string,"priority":"high|medium|low"}] (4-7, from what the screenshots show: banner, sections, photos, prices, titles, reviews, about),'
         . '"calendar":[{"when":"month or date","event":string,"what_to_list":string}] (next 3 months of the Etsy calendar that fit this store),'
         . '"avoid":[{"product":string,"why":string}] (0-3: low-demand or risky items seen in the store or ideas)}';
